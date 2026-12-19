@@ -788,15 +788,31 @@ async function reglages() {
     ${mat("Mon dossier : vérifié ou incertain", "Toutes les valeurs, leur source et leur statut", "verifie", "green", "dossier")}
     ${mat("Confidentialité", "Ce qui reste sur l’appareil", "information", "grey", "confidentialite")}</div>`);
 }
+const RAISON_RELAIS = { essai: "Tu es en mode essai (sans compte) : le relais ne sert qu’une fois connecté à ton compte.",
+  absente: "La fonction « lucarne-gpt » n’existe pas encore dans ton projet Supabase.",
+  jwt: "La fonction existe mais Supabase bloque l’accès : désactive « Verify JWT with legacy secret » (étape 2), ou reconnecte-toi si ta session a expiré.",
+  compte: "La fonction refuse ce compte : le secret LUCARNE_EMAIL doit être exactement l’adresse de ton compte Lucarne.",
+  cle: "La fonction répond, mais le secret OPENAI_API_KEY n’est pas enregistré (étape 3).", reseau: "Supabase ne répond pas pour la fonction « lucarne-gpt » : elle n’est sans doute pas encore installée (sinon, vérifie ta connexion)." };
+function etapesRelais(rel) {
+  const base = rel.projet ? `https://supabase.com/dashboard/project/${rel.projet}` : null;
+  const lien = (url, t) => `<a class="click link" href="${esc(base ? url : "https://supabase.com/dashboard/projects")}" target="_blank" rel="noopener">${esc(t)}</a>`;
+  return `<div class="box padded spaced"><p><b>Pourquoi :</b> ${esc(RAISON_RELAIS[rel.raison] || `le relais répond avec une erreur (${rel.raison}).`)}</p>
+    ${rel.raison === "essai" ? "" : `<ol class="classic">
+      <li>${btn("copierelais", "Copier le code de la fonction", "copier", "out")} puis dans Supabase : ${lien(base + "/functions", "Edge Functions")} → <b>Deploy a new function</b> → <b>Via Editor</b>. Nom : <b>lucarne-gpt</b>. Efface le code d’exemple, colle, puis <b>Deploy</b>.</li>
+      <li>Dans la fonction <b>lucarne-gpt</b> → <b>Details</b> : désactive <b>Verify JWT with legacy secret</b>, puis <b>Save</b>. La fonction vérifie elle-même que c’est bien ton compte.</li>
+      <li>${lien(base + "/functions/secrets", "Edge Functions → Secrets")} : ajoute <b>OPENAI_API_KEY</b> (ta clé OpenAI, tapée par toi, jamais dans Lucarne) et <b>LUCARNE_EMAIL</b> (l’adresse de ton compte Lucarne).</li>
+      <li>Reviens ici : ${btn("gpt", "Vérifier à nouveau", "horloge", "link")}</li></ol>`}${statusLine("relst")}</div>`;
+}
 async function fenetreGpt() {
-  if (window.LucarneWeb) { try { await window.LucarneWeb.verifierRelais(); } catch (e) { /* hors ligne */ } }
+  let rel = null;
+  if (window.LucarneWeb) { try { rel = await window.LucarneWeb.verifierRelais(); } catch (e) { /* hors ligne */ } }
   const g = await api("/api/gpt");
   pop("Analyse avec GPT", `${pill(g.active ? "Activée" : "Désactivée", g.active ? "green" : "grey")}${g.cle ? (ETAT.web ? pill("Relais Supabase prêt", "green") : "") : pill(ETAT.web ? "Relais GPT absent" : "Aucune clé sur cet ordinateur", "yellow")}
     <p class="classic">Option facultative. L’application fonctionne entièrement sans elle. Si tu l’actives, avant <b>chaque</b> envoi tu vois le texte exact transmis, le destinataire (OpenAI), le motif et le coût maximal estimé. Tu peux corriger, annuler ou continuer sur l’appareil.</p>
     ${note("Jamais envoyés : ZIP, PDF d’origine, photos, historique complet, identité. Les noms, adresses, numéros, IBAN et références sont masqués sur l’appareil, mais les filtres peuvent se tromper : relis l’aperçu.", "green", "cadenas")}
     <div class="preview">${info("Modèle", esc(g.modele))}${info("Prix pour 1 million de jetons", `${dec(g.prix_entree)} $ entrée · ${dec(g.prix_sortie)} $ sortie`)}${info("Prix vérifiés le", dateFr(g.verifie_le))}${info("Dépensé ce mois-ci (estimation)", dec(g.depense) + "\u00a0€")}${info("Plafond interne mensuel", dec(g.plafond) + "\u00a0€")}</div>
     <label class="field">Plafond mensuel (€)<input id="gp_pl" inputmode="decimal" value="${esc(String(g.plafond).replace(".", ","))}"><small>Ce plafond ne compte que les appels lancés depuis Lucarne. Ce n’est pas une garantie de facturation d’OpenAI : fixe aussi une limite sur ton compte OpenAI.</small></label>
-    ${g.cle ? "" : ETAT.web ? note("Ta clé OpenAI se range dans les secrets de ton projet Supabase, jamais dans le site : crée la fonction « lucarne-gpt » et le secret OPENAI_API_KEY (voir le guide, section GPT). Elle n’apparaît jamais dans le navigateur.", "yellow", "cle")
+    ${g.cle ? "" : ETAT.web ? note("Ta clé OpenAI se range dans les secrets de ton projet Supabase, jamais dans le site : la fonction « lucarne-gpt » fait l’appel pour toi.", "yellow", "cle") + (rel ? etapesRelais(rel) : "")
       : note("Pour enregistrer ta clé (une fois) : ouvre le Terminal dans le dossier du projet et tape <b>python3 app/lancer.py --configurer-gpt</b>. Elle reste sur cet ordinateur (trousseau macOS) et n’est jamais montrée dans le navigateur.", "yellow", "cle")}
     ${g.active ? "" : `<label class="toggle"><input type="checkbox" id="gp_ok"> J’ai compris : chaque envoi sera vérifié et confirmé par moi.</label>`}
     ${statusLine("gpst")}${footer(btn("reglages", "Retour") + btn("gpplafond", "Enregistrer le plafond", "valider") + (g.active ? btn("gpoff", "Désactiver", "pause") : btn("gpon", "Activer", "valider", "primary")))}`);
@@ -1498,6 +1514,10 @@ async function handle22(k, v, el) {
       try { await api("/api/paiement", { confirme: true, paiement: { date_banque: $("#acrd").value, montant: x.montant, payeur: "locataire", libelle: x.libelle + " (reçu à la main)",
           affectations: [{ mois: mm, montant: x.montant, nature: "loyer" }] } });
         window._budget = null; await detailLoyerMois(mm); fond(); return toast(`${x.libelle} de ${moisLib(mm)} enregistré.`); } catch (e) { $("#acrst").textContent = e.message; return; } }
+    case "copierelais": try { const t = await (await fetch("supabase/lucarne-gpt.txt", { cache: "no-store" })).text();
+        if (!t.includes("Deno.serve")) throw new Error("Code introuvable");
+        await navigator.clipboard.writeText(t); $("#relst").textContent = "Code copié : colle-le dans l’éditeur de Supabase."; return; }
+      catch (e) { $("#relst").textContent = "Copie impossible ici : ouvre « supabase/lucarne-gpt.txt » sur le site et copie tout le texte."; return; }
     case "faitsok": { const valeurs = {};
       $$(".faitc:checked").forEach((c) => { const ch = $(`.faitv[data-fait="${CSS.escape(c.dataset.fait)}"]`); if (ch && ch.value.trim() !== "") valeurs[c.dataset.fait] = ch.value.trim(); });
       if (!Object.keys(valeurs).length) { $("#faitst").textContent = "Coche au moins une information (avec sa valeur)."; return; }

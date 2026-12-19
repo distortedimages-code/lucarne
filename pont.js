@@ -267,7 +267,7 @@ function afficherEtat(texte) {
 async function demarrerMoteur(msg) {
   msg("Préparation du moteur (la première fois, environ 15 Mo à télécharger)…");
   py = await window.loadPyodide({ indexURL: new URL("pyodide/", location.href).href });
-  const z = await fetch("moteur.zip?v=da84ab8025", { cache: "no-cache" });
+  const z = await fetch("moteur.zip?v=4ff9cd4e0e", { cache: "no-cache" });
   if (!z.ok) throw new Error("Fichier moteur.zip introuvable sur le site.");
   py.unpackArchive(await z.arrayBuffer(), "zip", { extractDir: "/lucarne" });
   py.runPython("import sys; sys.path[:0] = ['/lucarne/app', '/lucarne/app/vendor']");
@@ -284,15 +284,18 @@ const Relais = {
   url() { return config().url.replace(/\/+$/, "") + "/functions/v1/lucarne-gpt"; },
   async entetes() { const s = await depot.session(); return { Authorization: "Bearer " + (s ? s.access_token : ""), apikey: config().cle }; },
   async verifier() {
-    let present = false;
+    let present = false, raison = "essai";
     if (!depot.essai) {
       try {
         const r = await fetch(this.url(), { headers: await this.entetes(), cache: "no-store" });
-        present = r.ok && !!(await r.json()).cle;
-      } catch (e) { present = false; }
+        let j = {};
+        try { j = await r.json(); } catch (e) { j = {}; }
+        present = r.ok && !!j.cle;
+        raison = present ? "" : r.ok ? "cle" : ({ 404: "absente", 401: "jwt", 403: "compte" }[r.status] || "erreur " + r.status);
+      } catch (e) { present = false; raison = "reseau"; }
     }
-    appeler("POST", "/api/gpt/relais", "", enc.encode(JSON.stringify({ present })), {});
-    return present;
+    appeler("POST", "/api/gpt/relais", "", enc.encode(JSON.stringify({ present, raison })), {});
+    return { present, raison, projet: (config().url.match(/^https:\/\/([a-z0-9]+)\.supabase\.co/) || [])[1] || null };
   },
   async envoyer(e) {
     const fin = (c) => appeler("POST", "/api/gpt/fin", "", enc.encode(JSON.stringify({ envoi: e.envoi, ...c })), {});
@@ -472,7 +475,7 @@ async function ouvrir() {
     $("#chargement").remove();
     $("#connexion").remove();
     const s = document.createElement("script");
-    s.src = "app.js?v=da84ab8025";
+    s.src = "app.js?v=4ff9cd4e0e";
     document.body.appendChild(s);
   } catch (e) {
     $("#chargement").hidden = true;
