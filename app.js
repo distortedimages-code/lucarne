@@ -193,8 +193,13 @@ function blocOperations(b, lien = "Tout voir", act = "tab:budget") {
       `<b class="amount ${o.nature === "constate" && o.montant > 0 ? "plus" : ""}">${eur(o.nature === "constate" ? o.montant : -o.montant, true)}</b>`)).join("")
       : `<div class="empty"><p>Aucun mouvement pour ce mois.</p></div>`}</section>`;
 }
+async function bandeauPieces() {
+  const conn = await api("/api/connaissance").catch(() => ({ pieces: [] }));
+  const n = conn.pieces.reduce((a, x) => a + x.a_confirmer, 0);
+  return n ? mat(`${n} information(s) de tes pièces à confirmer`, esc(conn.pieces.slice(0, 2).map((x) => x.titre + " : " + x.exemples.slice(0, 2).join(", ")).join(" · ")) + " · tant que tu ne confirmes pas, ton dossier garde les anciennes valeurs", "etoile", "yellow", "apprend") : "";
+}
 async function vAccueil() {
-  const [a, b, pf] = await Promise.all([api("/api/accueil"), bilan(MOISSEL), api("/api/profil").catch(() => null)]);
+  const [a, b, pf, pieces] = await Promise.all([api("/api/accueil"), bilan(MOISSEL), api("/api/profil").catch(() => null), bandeauPieces()]);
   const t = a.tache;
   const hero = `<section class="hero"><div class="copy"><div class="eyebrow">${icon(t ? "soleil" : "verifie")}${t ? "Prochaine étape" : "Pour aujourd’hui"}</div>
     <h2 class="serif">${esc(t ? t.titre : "Tu peux souffler.")}</h2><p>${esc(t ? t.utilite : "Les démarches reportées restent dans Démarches.")}</p>
@@ -206,7 +211,7 @@ async function vAccueil() {
     ${btn("ask:Quels documents me manquent ?", "Quels documents me manquent ?", "dossier", "question")}${btn("tab:assistant", "Poser une question", "assistant", "question")}</section>`;
   const ecarts = a.ecarts.map((e) => note(esc(e.texte), "yellow", "information")).join("");
   const imp = pf ? pf.aides.filter((x) => x.statut === "important") : [];
-  const pourToi = pf ? `<section class="box padded list section-gap"><div class="bar"><h2>Ce qui te concerne</h2>${btn("tab:profil", "Tout voir", "", "link")}</div>
+  const pourToi = pf ? `<section class="box padded list section-gap"><div class="bar"><h2>Ce qui te concerne</h2>${btn("tab:profil", "Tout voir", "", "link")}</div>${pieces}
     ${(imp.length ? imp : pf.aides).slice(0, 3).map((x) => mat(x.titre, esc(x.pourquoi.join(" · ")), (STATUT_AIDE[x.statut] || STATUT_AIDE.possible)[2], (STATUT_AIDE[x.statut] || STATUT_AIDE.possible)[1], "tab:profil")).join("") || "<p>Rien d’urgent.</p>"}
     ${pf.manque.length > 3 ? `<p class="mini">Complète ton profil pour des conseils qui te correspondent vraiment. ${btn("tab:profil", "Mon profil", "", "link")}</p>` : ""}</section>` : "";
   $("#page").innerHTML = heading(ETAT.bien || "Mon appartement") + hero + blocBilan(b) + `<div class="halves">${blocOperations(b)}${aide}</div>` + pourToi +
@@ -353,9 +358,8 @@ function verifierVersement() {
 /* ---------- documents ---------- */
 async function vDocuments() {
   const d = await api(`/api/documents?q=${encodeURIComponent(RECH)}&cat=${encodeURIComponent(FILTRE)}`);
-  const conn = await api("/api/connaissance").catch(() => ({ pieces: [] }));
-  const nConf = conn.pieces.reduce((a, x) => a + x.a_confirmer, 0);
-  $("#page").innerHTML = heading("Mes documents") + (nConf ? `<div class="spaced">${mat(`${nConf} information(s) de tes pièces à confirmer`, esc(conn.pieces.slice(0, 3).map((x) => x.titre).join(", ")) + " : elles complètent ton dossier et tes conseils", "etoile", "yellow", "apprend")}</div>` : "") + `<label class="search">${icon("loupe")}<input id="find" type="search" aria-label="Rechercher dans les documents" placeholder="Rechercher un document, un montant, une année" value="${esc(RECH)}" autocomplete="off"></label>
+  const pieces = await bandeauPieces();
+  $("#page").innerHTML = heading("Mes documents") + (pieces ? `<div class="spaced">${pieces}</div>` : "") + `<label class="search">${icon("loupe")}<input id="find" type="search" aria-label="Rechercher dans les documents" placeholder="Rechercher un document, un montant, une année" value="${esc(RECH)}" autocomplete="off"></label>
     <div class="wrap tabs" role="group" aria-label="Filtrer par catégorie">${d.categories.map((c) => btn("filtre:" + c, c, "", FILTRE === c ? "primary" : "out", FILTRE === c ? ' aria-pressed="true"' : ' aria-pressed="false"')).join("")}</div>
     <div class="spaced">${mat("Ma copropriété", "PV d’AG, appels de fonds, comptes : résumés, dates et démarches", "immeuble", "green", "tab:copro")}</div>
     <div class="docarea" id="docs">${cartes(d)}</div><div class="spaced">${note("Tes documents restent sur cet appareil. Une valeur lue sur une pièce ne devient jamais un paiement sans ta confirmation.", "grey", "cadenas")}</div>`;
@@ -1243,7 +1247,7 @@ function carteAide(x) {
     ${act ? `<div class="wrap">${btn(act[0], act[1], "valider", "primary")}</div>` : ""}</div>`;
 }
 async function vProfil() {
-  const p = await api("/api/profil");
+  const [p, pieces] = await Promise.all([api("/api/profil"), bandeauPieces()]);
   window._profil = p;
   const groupes = {};
   for (const c of p.champs) (groupes[c.groupe] ||= []).push(c);
@@ -1255,6 +1259,7 @@ async function vProfil() {
   const conseils = p.conseils[0];
   $("#page").innerHTML = heading("Ce qui me concerne", false) + `
     <p class="classic">Obligations, aides et conseils choisis d’après ton profil. Ce qui ne te concerne pas est écarté, avec la raison. Les règles changent : chaque carte cite sa source (vérifiée le ${dateFr(p.verifie_le)}).</p>
+    ${pieces ? `<div class="spaced">${pieces}</div>` : ""}
     ${p.manque.length ? note(`Complète ton profil pour affiner : ${p.manque.slice(0, 4).map((m) => esc(m.libelle.charAt(0).toLowerCase() + m.libelle.slice(1))).join(", ")}${p.manque.length > 4 ? "…" : "."}`, "yellow", "information") : ""}
     <div class="aides">${p.aides.map(carteAide).join("") || "<p>Rien d’urgent selon ton profil.</p>"}</div>
     ${p.ecartees.length ? `<details class="classic"><summary>${p.ecartees.length} sujet(s) écarté(s) : ne te concernent pas</summary>${p.ecartees.map((e) => `<p class="mini"><b>${esc(e.titre)}</b> · ${esc(e.raison)}</p>`).join("")}</details>` : ""}
