@@ -1149,7 +1149,7 @@ async function vProfil() {
   const conseils = p.conseils[0];
   $("#page").innerHTML = heading("Ce qui me concerne", false) + `
     <p class="classic">Obligations, aides et conseils choisis d’après ton profil. Ce qui ne te concerne pas est écarté, avec la raison. Les règles changent : chaque carte cite sa source (vérifiée le ${dateFr(p.verifie_le)}).</p>
-    ${p.manque.length ? note(`Complète ton profil pour affiner : ${p.manque.slice(0, 4).map((m) => esc(m.libelle.toLowerCase())).join(", ")}${p.manque.length > 4 ? "…" : ""}.`, "yellow", "information") : ""}
+    ${p.manque.length ? note(`Complète ton profil pour affiner : ${p.manque.slice(0, 4).map((m) => esc(m.libelle.charAt(0).toLowerCase() + m.libelle.slice(1))).join(", ")}${p.manque.length > 4 ? "…" : "."}`, "yellow", "information") : ""}
     <div class="aides">${p.aides.map(carteAide).join("") || "<p>Rien d’urgent selon ton profil.</p>"}</div>
     ${p.ecartees.length ? `<details class="classic"><summary>${p.ecartees.length} sujet(s) écarté(s) : ne te concernent pas</summary>${p.ecartees.map((e) => `<p class="mini"><b>${esc(e.titre)}</b> · ${esc(e.raison)}</p>`).join("")}</details>` : ""}
     ${p.contacts.length ? `<p class="mini">Conseil gratuit près de chez toi : ${p.contacts.map(lienExt).join(" · ")}</p>` : ""}
