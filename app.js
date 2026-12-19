@@ -268,7 +268,7 @@ async function vBudget() {
   const chargesBox = `<section class="box padded list"><div class="bar"><h2>Charges</h2>${btn("charges", "Gérer", "", "link")}</div>
     ${d.charges.slice(0, 4).map((c) => mat(c.libelle, `${esc(c.frequence)} · ${esc(STATUTS[c.statut] || c.statut)}`, c.poste === "copropriete" ? "immeuble" : "facture", "orange", "charges", `<b class="amount">${eur(c.montant)}</b>`)).join("")}</section>`;
   const autres = `<section class="box padded list"><div class="bar"><h2>Banque et locataires</h2></div>
-    ${mat("Relevé bancaire", d.releve_a_rapprocher ? `${d.releve_a_rapprocher} ligne(s) à rapprocher` : "Importer un relevé CSV et rapprocher les virements", "banque", "violet", "banque")}
+    ${mat("Relevé bancaire", d.releve_a_rapprocher ? `${d.releve_a_rapprocher} ligne(s) à rapprocher · vérifier les paiements` : "Importer un extrait de compte (Excel ou CSV) et vérifier que tout a été payé", "banque", "violet", "banque")}
     ${mat("Dépôt de garantie", `${d.depot.prevu === null ? "Montant prévu à confirmer" : "Prévu " + eurTxt(d.depot.prevu)} · détenu d’après les versements ${eurTxt(d.depot.detenu)}`, "cle", "green", "depot")}
     ${mat("Occupants", d.occupants.map((o) => esc(o.nom_usage || o.code) + " (" + esc(o.role) + ")").join(", "), "accueil", "green", "occupants")}
     ${mat("Toi, bailleur", d.bailleur.nom ? esc(d.bailleur.nom) : "Nom et adresse à renseigner pour les quittances", "edition", "yellow", "bailleur")}
@@ -564,22 +564,49 @@ async function rapprochement() {
   const d = await api("/api/banque");
   const libres = d.lignes.filter((l) => !l.paiement_id && l.montant > 0);
   window._releve = d.lignes;
-  pop("Relevé bancaire", `<p>Importe un relevé CSV de ta banque. Chaque ligne reste une proposition : rien n’est affecté sans ta confirmation.</p>
-    <div class="wrap">${btn("csv", "Importer un relevé CSV", "telecharger", "primary")}</div>
+  pop("Relevé bancaire", `<p>Importe l’extrait de compte de ta banque, au format Excel (.xlsx ou .xls) ou CSV. Lucarne vérifie ensuite que tout a été payé : loyers, échéances du prêt, copropriété, assurance, impôts. Rien n’est pointé sans ta confirmation.</p>
+    <div class="wrap">${btn("csv", "Importer un relevé (Excel ou CSV)", "telecharger", "primary")}${d.lignes.length ? btn("verifpaie", "Vérifier les paiements", "verifie") : ""}</div>
     <h3 class="section-gap">À rapprocher (${libres.length})</h3>
     ${libres.map((l) => `<div class="row"><span><b>${dateFr(l.date)} · ${esc(l.libelle)}</b><small>${l.suggestions.length ? "Correspondances : " : "Aucune correspondance évidente."}</small>
       <span class="wrap">${l.suggestions.map((s) => btn(`aff:${l.id}:${s.mois}`, cap(s.libelle) + " · " + s.motifs.join(", "))).join("")}${btn("ecarter:" + l.id, "Écarter")}</span></span><b class="amount">${eur(l.montant)}</b></div>`).join("") || "<p>Aucune ligne en attente.</p>"}
     ${statusLine("bkst")}`, { wide: true });
 }
+const ST_PAIE = { paye: ["Pointé", "green", "verifie"], trouve: ["Trouvé", "green", "verifie"], partiel: ["Incomplet", "orange", "information"],
+  absent: ["Pas trouvé", "orange", "information"], hors_releve: ["Hors relevé", "grey", "horloge"], different: ["Montant différent", "yellow", "information"],
+  coherent: ["Cohérent", "green", "verifie"], ecart: ["Écart", "yellow", "information"], info: ["À comparer", "grey", "information"] };
+const stPaie = (s) => pill(...(ST_PAIE[s] || ["?", "grey"]).slice(0, 2));
+const lignePaie = (l) => l ? `${dateFr(l.date)} · ${esc(l.libelle)} · ${eurTxt(l.montant)}` : "";
+async function verifPaiements(message) {
+  const v = await api("/api/banque/verifier");
+  window._verif = v;
+  if (v.vide) return pop("Vérifier les paiements", `<p>Importe d’abord un relevé.</p>${footer(btn("csv", "Importer un relevé", "telecharger", "primary"))}`);
+  const r = v.resume;
+  const titre = (t, ok, n) => `<div class="bar section-gap"><h3>${t}</h3>${n ? pill(`${ok} sur ${n}`, ok === n ? "green" : "orange") : ""}</div>`;
+  pop("Tout a-t-il été payé ?", `${message ? note(esc(message), "green", "verifie") : ""}
+    <p>Relevé du ${dateFr(v.du)} au ${dateFr(v.au)} · ${v.nb_lignes} opération(s). Il ne montre que ce compte : un paiement fait depuis un autre compte n’y apparaît pas.</p>
+    ${titre("Loyers", r.loyers_ok, r.loyers)}
+    ${v.loyers.map((x) => `<div class="row"><span><b>${esc(cap(x.libelle))} · ${eurTxt(x.attendu)}</b><small>${esc(x.texte)}${x.lignes.length ? "<br>" + x.lignes.map(lignePaie).join("<br>") : ""}</small></span><span class="end">${stPaie(x.statut)}</span></div>`).join("") || "<p>Aucun loyer attendu sur cette période.</p>"}
+    ${v.jour_paiement_connu ? "" : `<p class="mini">Jour de paiement du loyer inconnu : Lucarne laisse dix jours. Indique-le dans « Mon dossier » pour plus de précision.</p>`}
+    ${v.a_pointer.length ? `<div class="box padded"><p><b>${v.a_pointer.length} versement(s) trouvés</b>, pas encore pointés :</p>${v.a_pointer.map((x, i) => `<label class="toggle"><input type="checkbox" class="vpt" value="${i}" checked> ${dateFr(x.date)} · ${eurTxt(x.montant)} → loyer de ${esc(moisLib(x.mois))}${x.payeur === "caf" ? " (CAF)" : ""}<small> · ${esc(x.libelle)}</small></label>`).join("")}
+      <div class="wrap">${btn("vpointer", "Pointer la sélection", "valider", "primary")}</div></div>` : ""}
+    ${v.pret.length ? titre("Échéances du prêt", r.pret_ok, r.pret) + v.pret.map((x) => `<div class="row"><span><b>${dateFr(x.date)} · ${eurTxt(x.attendu)}</b><small>${x.ligne ? lignePaie(x.ligne) : "Aucun prélèvement de ce montant autour de cette date"}</small></span><span class="end">${stPaie(x.statut)}</span></div>`).join("") : ""}
+    ${v.copro ? `<div class="bar section-gap"><h3>Copropriété</h3>${stPaie(v.copro.statut)}</div><p class="mini">${esc(v.copro.texte)}</p>
+      <div class="preview">${v.copro.attendu !== null ? info(`Attendu (${v.copro.nb_mois} mois × ${eurTxt(v.copro.mensuel)})`, eur(v.copro.attendu)) : ""}${info("Payé au syndic dans ce relevé", eur(v.copro.paye))}</div>
+      ${v.copro.lignes.map((l) => `<p class="mini">${lignePaie(l)}</p>`).join("")}` : ""}
+    ${v.depenses.length ? titre("Autres dépenses connues", r.depenses_ok, r.depenses) + v.depenses.map((x) => `<div class="row"><span><b>${esc(x.libelle)} · ${eurTxt(x.attendu)}${x.date ? " · prévu le " + dateFr(x.date) : " par an"}</b><small>${x.ligne ? lignePaie(x.ligne) : (x.lignes || []).map(lignePaie).join("<br>") || (x.statut === "hors_releve" ? "Paiement annuel : sans doute à une autre période que ce relevé" : "Pas dans ce relevé (payé à une autre date ou depuis un autre compte ?)")}</small></span><span class="end">${stPaie(x.statut)}</span></div>`).join("") : ""}
+    ${v.non_expliques.length ? `<details class="classic section-gap"><summary>${v.non_expliques.length} opération(s) que Lucarne n’explique pas</summary>${v.non_expliques.map((l) => `<p class="mini">${lignePaie(l)}</p>`).join("")}<p class="mini">Une dépense liée au logement ? Ajoute-la dans Budget → Charges.</p></details>` : ""}
+    ${statusLine("vpst")}${footer(btn("banque", "Relevé bancaire", "banque") + (r.loyers_a_voir ? btn("relance", "Préparer une relance", "message") : ""))}`, { wide: true });
+}
 async function importerCsv() {
-  const [f] = await choisirFichiers(".csv,text/csv");
+  const [f] = await choisirFichiers(".csv,.xlsx,.xls,.txt,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   if (!f) return;
   let a;
-  try { a = await api("/api/banque/apercu", undefined, { corps: await f.arrayBuffer(), entetes: { "Content-Type": "text/csv" } }); } catch (e) { return erreur(e); }
+  try { a = await api("/api/banque/apercu", undefined, { corps: await f.arrayBuffer(), entetes: { "Content-Type": "application/octet-stream" } }); } catch (e) { return erreur(e); }
   window._csv = a;
   const roles = [["date", "Date"], ["montant", "Montant (une colonne)"], ["credit", "Crédit"], ["debit", "Débit"], ["libelle", "Libellé"], ["ident", "Identifiant d’opération"]];
   const sel = (k) => `<select id="c_${k}"><option value="">—</option>${a.entetes.map((e, i) => `<option value="${i}"${a.suggestion[k] === i ? " selected" : ""}>${esc(e)}</option>`).join("")}</select>`;
-  pop("Choisir les colonnes", `<p>${a.nb} ligne(s) lues. Séparateur « ${esc(a.separateur === "\t" ? "tabulation" : a.separateur)} ».</p>
+  pop("Choisir les colonnes", `<p>${a.nb} ligne(s) lues · ${esc(a.format || "CSV")}${a.feuille ? " · feuille « " + esc(a.feuille) + " »" : ""}${a.separateur ? " · séparateur « " + esc(a.separateur === "\t" ? "tabulation" : a.separateur) + " »" : ""} · titres trouvés ligne ${a.ligne_titres || 1}.</p>
+    <p class="mini">Les lignes d’information au-dessus des titres (titulaire, numéro de compte) ne sont pas gardées.</p>
     <div class="two">${roles.map(([k, l]) => `<label class="field">${l}${sel(k)}</label>`).join("")}</div><div id="ap"></div>${statusLine("csvst")}
     ${footer(btn("banque", "Retour") + btn("csvvoir", "Aperçu", "loupe") + btn("csvok", "Importer", "valider", "primary"))}`, { wide: true });
 }
@@ -1366,6 +1393,12 @@ async function pdfLettre(id) {
 async function handle22(k, v, el) {
   switch (k) {
     case "profilok": return enregistrerProfil();
+    case "verifpaie": return verifPaiements();
+    case "vpointer": { const lignes = $$(".vpt:checked").map((c) => window._verif.a_pointer[+c.value]);
+      if (!lignes.length) { $("#vpst").textContent = "Coche au moins un versement."; return; }
+      return pop("Pointer ces versements ?", `<p>${lignes.length} versement(s) du relevé deviendront des loyers pointés :</p>${lignes.map((x) => `<p class="mini">${dateFr(x.date)} · ${eurTxt(x.montant)} → ${esc(moisLib(x.mois))}${x.payeur === "caf" ? " (CAF)" : ""}</p>`).join("")}
+        <p class="mini">Tu pourras annuler un versement depuis l’historique des versements.</p>${footer(btn("verifpaie", "Retour") + btn("vpointerok", "Pointer", "valider", "primary"))}`, { init: () => { window._apointer = lignes; } }); }
+    case "vpointerok": try { const x = await api("/api/banque/pointer", { lignes: window._apointer, confirme: true }); await verifPaiements(`${x.pointes} versement(s) pointé(s).`); return fond(); } catch (e) { return erreur(e); }
     case "gptconseils": try { return apercuGpt(await api("/api/gpt/preparer", { motif: "conseils" })); } catch (e) { $("#pfgpt").textContent = e.message; return; }
     case "cpretenir": return retenirCopro();
     case "csretenir": try { await api("/api/analyse/retenir", { jeton: window._prop.p.jeton, choix: { garder: true } }); fermer(); if (TAB === "profil") await recharger(); return toast("Conseils gardés dans « Ce qui me concerne »."); } catch (e) { $("#csst").textContent = e.message; return; }
@@ -1554,7 +1587,8 @@ async function handle(a, el) {
     case "csv": return importerCsv();
     case "csvvoir": try { const p = await api("/api/banque/importer", { jeton: window._csv.jeton, colonnes: colonnes(), apercu: true });
       $("#ap").innerHTML = `<div class="scroll"><table><thead><tr><th>Date</th><th class="n">Montant</th><th>Libellé</th></tr></thead><tbody>${p.lignes.map((l) => `<tr><td>${dateFr(l.date)}</td><td class="n">${eur(l.montant)}</td><td>${esc(l.libelle)}</td></tr>`).join("")}</tbody></table></div>${p.erreurs.map((e) => `<p class="mini">${esc(e)}</p>`).join("")}`; } catch (e) { $("#csvst").textContent = e.message; } return;
-    case "csvok": try { const x = await api("/api/banque/importer", { jeton: window._csv.jeton, colonnes: colonnes() }); await rapprochement(); $("#bkst").textContent = `${x.ajoutees} ligne(s) ajoutée(s), ${x.ignorees} déjà connue(s).`; return recharger(); } catch (e) { $("#csvst").textContent = e.message; return; }
+    case "csvok": try { const x = await api("/api/banque/importer", { jeton: window._csv.jeton, colonnes: colonnes() });
+      await verifPaiements(`${x.ajoutees} ligne(s) ajoutée(s), ${x.ignorees} déjà connue(s)${x.erreurs.length ? `, ${x.erreurs.length} ignorée(s) (solde, totaux…)` : ""}.`); return fond(); } catch (e) { $("#csvst").textContent = e.message; return; }
     case "aff": { const [rid, m] = v.split(":"); const l = window._releve.find((x) => x.id === +rid);
       return pop("Confirmer l’affectation ?", `<p>${eurTxt(l.montant)} du ${dateFr(l.date)} (« ${esc(l.libelle)} ») → loyer de <b>${esc(moisLib(m))}</b>.</p><label class="field">Payeur<select id="bp"><option value="locataire">Locataire</option><option value="caf">CAF</option><option value="autre">Autre</option></select></label>${footer(btn("banque", "Retour") + btn(`affok:${rid}:${m}`, "Confirmer", "valider", "primary"))}`); }
     case "affok": { const [rid, m] = v.split(":"); const l = window._releve.find((x) => x.id === +rid);
