@@ -8,7 +8,7 @@ const $ = (s) => document.querySelector(s);
 const enc = new TextEncoder();
 const RACINE = "/donnees";
 const BUCKET = "lucarne";
-const EXCLUS = /^(jeton|cle_gpt|gpt_depenses\.json|tls\/|etat\.\d)/;
+const EXCLUS = /^(jeton|cle_gpt|tls\/|etat\.\d)/;  // gpt_depenses.json est synchronisé : un seul plafond pour tous tes appareils
 const CFG_CLE = "lucarne-config";
 const APPAREIL_CLE = "lucarne-appareil";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -279,6 +279,38 @@ function appeler(methode, chemin, requete, octets, entetes) {
   return JSON.parse(r);
 }
 
+/* Relais GPT : la clé OpenAI reste dans les secrets Supabase ; la page envoie le corps exact déjà relu. */
+const Relais = {
+  url() { return config().url.replace(/\/+$/, "") + "/functions/v1/lucarne-gpt"; },
+  async entetes() { const s = await depot.session(); return { Authorization: "Bearer " + (s ? s.access_token : ""), apikey: config().cle }; },
+  async verifier() {
+    let present = false;
+    if (!depot.essai) {
+      try {
+        const r = await fetch(this.url(), { headers: await this.entetes(), cache: "no-store" });
+        present = r.ok && !!(await r.json()).cle;
+      } catch (e) { present = false; }
+    }
+    appeler("POST", "/api/gpt/relais", "", enc.encode(JSON.stringify({ present })), {});
+    return present;
+  },
+  async envoyer(e) {
+    const fin = (c) => appeler("POST", "/api/gpt/fin", "", enc.encode(JSON.stringify({ envoi: e.envoi, ...c })), {});
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), (e.delai + 70) * 1000);
+    let r;
+    try {
+      r = await fetch(this.url(), { method: "POST", headers: { ...(await this.entetes()), "Content-Type": "application/json" }, body: e.corps, signal: ctrl.signal, cache: "no-store" });
+    } catch (err) {
+      return fin({ perdu: true });  // envoyée peut-être : comptée au maximum, par prudence
+    } finally { clearTimeout(t); }
+    let j = {};
+    try { j = await r.json(); } catch (err) { j = {}; }
+    if (r.status === 504 || j.peutEtreEnvoye) return fin({ perdu: true });
+    if (!r.ok) return fin({ relais_erreur: (j.erreur || `réponse ${r.status}`) + (r.status === 404 ? " (fonction « lucarne-gpt » introuvable)" : "") });
+    return fin({ statut: j.statut, reponse: j.corps || "" });
+  },
+};
+
 /* Interface utilisée par app.js à la place du réseau. */
 const LucarneWeb = {
   async api(chemin, corps, brut) {
@@ -288,9 +320,10 @@ const LucarneWeb = {
     let octets = null, entetes = {};
     if (brut) { octets = new Uint8Array(brut.corps); entetes = brut.entetes || {}; }
     else if (corps !== undefined) octets = enc.encode(JSON.stringify(corps));
-    const r = appeler(methode, p, q, octets, entetes);
+    let r = appeler(methode, p, q, octets, entetes);
+    if (p === "/api/gpt/envoyer" && r.statut < 400 && r.json.etat === "relais") r = await Relais.envoyer(r.json);
     if (methode === "POST" && r.statut < 400) Sync.planifier();
-    if (r.statut >= 400) { const e = new Error((r.json && r.json.erreur) || "Erreur"); e.code = r.statut; throw e; }
+    if (r.statut >= 400) { if (p === "/api/gpt/envoyer") Sync.planifier(); const e = new Error((r.json && r.json.erreur) || "Erreur"); e.code = r.statut; throw e; }
     return r.json;
   },
   async telecharger(chemin) {
@@ -319,6 +352,7 @@ const LucarneWeb = {
     for (let i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i);
     return (this._urls[h] = URL.createObjectURL(new Blob([o], { type: r.mime || "application/octet-stream" })));
   },
+  verifierRelais() { return Relais.verifier(); },
   resume() {
     return esc(depot.essai ? "Mode essai : rien n’est synchronisé" : `${depot.email} · ${Sync.erreur ? "non synchronisé" : "synchronisé"}${Sync.dernier ? " · " + heure(Sync.dernier) : ""}`);
   },
@@ -427,6 +461,7 @@ async function ouvrir() {
     await Sync.charger((i, n) => msg(`Récupération de ton dossier… ${i}/${n}`));
     web.demarrer(RACINE);
     window.LucarneWeb = LucarneWeb;
+    Relais.verifier().catch(() => {});
     document.addEventListener("visibilitychange", async () => {
       if (document.visibilityState === "visible") {
         try { if (await Sync.rafraichir()) { toastWeb("Dossier mis à jour depuis un autre appareil."); $("#dlg").open || document.querySelector('[data-a="tab:accueil"]')?.click(); } } catch (e) { /* hors ligne */ }
@@ -461,6 +496,6 @@ async function lancer() {
 }
 document.addEventListener("click", (e) => { const b = e.target.closest("#cxBoutons button"); if (b) { e.preventDefault(); surBouton(b.id); } });
 document.addEventListener("submit", (e) => { if (e.target.id === "cxForm") { e.preventDefault(); const p = $("#cxBoutons .primary"); if (p) surBouton(p.id); } });
-window.LucarneWebInterne = { Sync, appeler, get depot() { return depot; } };  // pour les essais automatisés
+window.LucarneWebInterne = { Sync, Relais, appeler, get depot() { return depot; } };  // pour les essais automatisés
 lancer();
 })();

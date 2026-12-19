@@ -124,7 +124,7 @@ async function demarrer() {
   await rafraichirEtat();
   if (!ETAT.base) return accueilVierge();
   const v = (ETAT.vue || "accueil").split(":")[0];
-  aller(ONGLETS.some((o) => o[0] === v) || v === "compta" ? v : "accueil", true);
+  aller(ONGLETS.some((o) => o[0] === v) || NAV_DE[v] ? v : "accueil", true);
 }
 async function rafraichirEtat() {
   ETAT = await api("/api/etat");
@@ -134,16 +134,16 @@ async function rafraichirEtat() {
   $("#badgeDemo").hidden = ETAT.base !== "demo";
   $("#nav").hidden = !ETAT.base;
   $("#prefs").hidden = !ETAT.base;
-  $("#nav").innerHTML = ONGLETS.map(([k, t, i]) => `<button type="button" data-a="tab:${k}"${(TAB === k || (TAB === "compta" && k === "budget")) && ETAT.base ? ' aria-current="page"' : ""}>${icon(i)}${t}</button>`).join("");
+  $("#nav").innerHTML = ONGLETS.map(([k, t, i]) => `<button type="button" data-a="tab:${k}"${(TAB === k || NAV_DE[TAB] === k) && ETAT.base ? ' aria-current="page"' : ""}>${icon(i)}${t}</button>`).join("");
 }
 async function aller(t, depart) {
   if (!ETAT.base) return accueilVierge();
   if (dlg().open) fermer();
   TAB = t;
-  const nav = t === "compta" ? "budget" : t;
+  const nav = NAV_DE[t] || t;
   $$("#nav button").forEach((b) => { if (b.dataset.a === "tab:" + nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-  document.title = `${t === "compta" ? "Comptabilité" : (ONGLETS.find((o) => o[0] === t) || [, "Accueil"])[1]} · ${ETAT.nom_app || "Lucarne"}`;
-  try { await ({ accueil: vAccueil, budget: vBudget, documents: vDocuments, demarches: vDemarches, assistant: vAssistant, compta: vCompta })[t](); }
+  document.title = `${TITRES[t] || (ONGLETS.find((o) => o[0] === t) || [, "Accueil"])[1]} · ${ETAT.nom_app || "Lucarne"}`;
+  try { await PAGES()[t](); }
   catch (e) { $("#page").innerHTML = `<div class="erreur-page">${heading("Oups", false)}${note(esc(e.message), "orange", "information")}<div class="wrap spaced">${btn("tab:" + t, "Réessayer", "horloge", "primary")}</div></div>`; }
   if (!depart) { scrollTo(0, 0); const h = $("#page h1"); if (h) h.focus({ preventScroll: true }); }
   memo();
@@ -192,7 +192,7 @@ function blocOperations(b, lien = "Tout voir", act = "tab:budget") {
       : `<div class="empty"><p>Aucun mouvement pour ce mois.</p></div>`}</section>`;
 }
 async function vAccueil() {
-  const [a, b] = await Promise.all([api("/api/accueil"), bilan(MOISSEL)]);
+  const [a, b, pf] = await Promise.all([api("/api/accueil"), bilan(MOISSEL), api("/api/profil").catch(() => null)]);
   const t = a.tache;
   const hero = `<section class="hero"><div class="copy"><div class="eyebrow">${icon(t ? "soleil" : "verifie")}${t ? "Prochaine étape" : "Pour aujourd’hui"}</div>
     <h2 class="serif">${esc(t ? t.titre : "Tu peux souffler.")}</h2><p>${esc(t ? t.utilite : "Les démarches reportées restent dans Démarches.")}</p>
@@ -203,7 +203,11 @@ async function vAccueil() {
     <p class="intro">Que veux-tu vérifier ?</p>${btn("ask:Comment est calculé mon solde ?", "Comment est calculé mon solde ?", "budget", "question")}
     ${btn("ask:Quels documents me manquent ?", "Quels documents me manquent ?", "dossier", "question")}${btn("tab:assistant", "Poser une question", "assistant", "question")}</section>`;
   const ecarts = a.ecarts.map((e) => note(esc(e.texte), "yellow", "information")).join("");
-  $("#page").innerHTML = heading(ETAT.bien || "Mon appartement") + hero + blocBilan(b) + `<div class="halves">${blocOperations(b)}${aide}</div>` +
+  const imp = pf ? pf.aides.filter((x) => x.statut === "important") : [];
+  const pourToi = pf ? `<section class="box padded list section-gap"><div class="bar"><h2>Ce qui te concerne</h2>${btn("tab:profil", "Tout voir", "", "link")}</div>
+    ${(imp.length ? imp : pf.aides).slice(0, 3).map((x) => mat(x.titre, esc(x.pourquoi.join(" · ")), (STATUT_AIDE[x.statut] || STATUT_AIDE.possible)[2], (STATUT_AIDE[x.statut] || STATUT_AIDE.possible)[1], "tab:profil")).join("") || "<p>Rien d’urgent.</p>"}
+    ${pf.manque.length > 3 ? `<p class="mini">Complète ton profil pour des conseils qui te correspondent vraiment. ${btn("tab:profil", "Mon profil", "", "link")}</p>` : ""}</section>` : "";
+  $("#page").innerHTML = heading(ETAT.bien || "Mon appartement") + hero + blocBilan(b) + `<div class="halves">${blocOperations(b)}${aide}</div>` + pourToi +
     `<div class="spaced">${ecarts}</div><p class="note">${a.verifies} information(s) documentée(s) ou confirmée(s), ${a.incertains} à vérifier. ${btn("dossier", "Voir ce qui reste incertain", "", "link")}</p>`;
 }
 
@@ -265,7 +269,8 @@ async function vBudget() {
     ${mat("Relevé bancaire", d.releve_a_rapprocher ? `${d.releve_a_rapprocher} ligne(s) à rapprocher` : "Importer un relevé CSV et rapprocher les virements", "banque", "violet", "banque")}
     ${mat("Dépôt de garantie", `${d.depot.prevu === null ? "Montant prévu à confirmer" : "Prévu " + eurTxt(d.depot.prevu)} · détenu d’après les versements ${eurTxt(d.depot.detenu)}`, "cle", "green", "depot")}
     ${mat("Occupants", d.occupants.map((o) => esc(o.nom_usage || o.code) + " (" + esc(o.role) + ")").join(", "), "accueil", "green", "occupants")}
-    ${mat("Toi, bailleur", d.bailleur.nom ? esc(d.bailleur.nom) : "Nom et adresse à renseigner pour les quittances", "edition", "yellow", "bailleur")}</section>`;
+    ${mat("Toi, bailleur", d.bailleur.nom ? esc(d.bailleur.nom) : "Nom et adresse à renseigner pour les quittances", "edition", "yellow", "bailleur")}
+    ${mat("Courriers calculés", "Régularisation des charges, rappel d’impayé : calculés et mis en page en PDF", "message", "violet", "tab:lettres")}</section>`;
   $("#page").innerHTML = heading("Mon budget", false) + blocBilan(b) + `<div class="halves">${blocOperations(b, "Détail", "metric:2")}${repart}</div>` + loyers +
     `<div class="halves">${pretBox}${chargesBox}</div><div class="halves">${an ? blocAnnee(an) : ""}<section class="box padded"><h2>Et l’an prochain ?</h2><p class="classic">Comparer le micro-BIC et le réel, à loyer identique, avec les hypothèses et la formule. Aucune hausse automatique.</p>${btn("comparer", "Comparer les scénarios", "courbe", "primary")}</section></div>
     <div class="section-gap">${autres}</div>`;
@@ -333,6 +338,7 @@ async function vDocuments() {
   const d = await api(`/api/documents?q=${encodeURIComponent(RECH)}&cat=${encodeURIComponent(FILTRE)}`);
   $("#page").innerHTML = heading("Mes documents") + `<label class="search">${icon("loupe")}<input id="find" type="search" aria-label="Rechercher dans les documents" placeholder="Rechercher un document, un montant, une année" value="${esc(RECH)}" autocomplete="off"></label>
     <div class="wrap tabs" role="group" aria-label="Filtrer par catégorie">${d.categories.map((c) => btn("filtre:" + c, c, "", FILTRE === c ? "primary" : "out", FILTRE === c ? ' aria-pressed="true"' : ' aria-pressed="false"')).join("")}</div>
+    <div class="spaced">${mat("Ma copropriété", "PV d’AG, appels de fonds, comptes : résumés, dates et démarches", "immeuble", "green", "tab:copro")}</div>
     <div class="docarea" id="docs">${cartes(d)}</div><div class="spaced">${note("Tes documents restent sur cet appareil. Une valeur lue sur une pièce ne devient jamais un paiement sans ta confirmation.", "grey", "cadenas")}</div>`;
   const champ = $("#find");
   let tid;
@@ -366,7 +372,9 @@ async function ouvrirDocument(id, page) {
       ${x.pages_texte && x.pages_texte.length ? `<details class="classic"><summary>Texte lu sur l’appareil</summary>${x.pages_texte.map((t, i) => `<p class="mini"><b>Page ${i + 1}</b></p><pre class="texte-envoye">${esc(t.slice(0, 3000))}</pre>`).join("")}</details>` : ""}
     </div></div>${statusLine("docst")}
     ${footer(btn("classer:" + x.id, "Classer", "dossier") + `<a class="click out" data-piece="${esc(x.empreinte)}" href="${window.LucarneWeb ? "#" : `/api/piece/${esc(x.empreinte)}`}" target="_blank" rel="noopener">${icon("fichier")}Ouvrir l’original</a>` +
-      (r.gpt && x.pages_texte && x.pages_texte.length ? btn("gptdoc:" + x.id, "Analyser avec GPT", "etoile") : ""))}
+      (r.gpt && x.pages_texte && x.pages_texte.length ? btn("gptdoc:" + x.id + (r.copro ? ":copro" : ""), r.copro ? "Résumer avec GPT" : "Analyser avec GPT", "etoile") : ""))}
+    ${r.analyses && r.analyses.length ? `<div class="spaced">${r.analyses.map((a) => mat("Résumé gardé le " + dateFr(a.cree_le), esc((a.resume || "").slice(0, 140)) + ((a.resume || "").length > 140 ? "…" : ""), "etoile", "yellow", `analyse:${a.id}:${x.id}`)).join("")}</div>` : ""}
+    ${r.copro && !r.gpt ? note("Document de copropriété : active l’analyse GPT pour en obtenir un résumé, les dates et les démarches. " + btn("gpt", "Voir l’option", "", "link"), "grey", "etoile") : ""}
     <p class="muted mini">Empreinte ${esc(x.empreinte.slice(0, 16))}… · ${Math.round(x.octets / 1024)} Ko${x.pages ? " · " + x.pages + " page(s)" : ""}. L’original reste intact.</p>`, { wide: true });
   if (window.LucarneWeb) window.LucarneWeb.brancherPieces(dlg());
 }
@@ -684,7 +692,8 @@ async function reglages() {
     ${ETAT.base === "prive" ? `<label class="toggle"><input type="checkbox" id="rg_mq"${ETAT.masquer ? " checked" : ""}> Masquer les montants à l’écran</label>` : ""}
     <div class="wrap">${btn("rgok", "Enregistrer", "valider", "primary")}</div>${statusLine("rgst")}
     ${ETAT.web ? `<div class="spaced">${mat("Compte et synchronisation", window.LucarneWeb ? window.LucarneWeb.resume() : "", "cadenas", "green", "compteweb")}</div>` : ""}
-    <div class="spaced">${ETAT.web ? mat("Sauvegarde et restauration", "Sauvegarde chiffrée, restauration testée, export lisible", "telecharger", "violet", "sauvegarde") : ETAT.distant ? note("Ouvert depuis un téléphone relié. Sauvegarde, restauration, import, option GPT et gestion des appareils se font sur l’ordinateur.", "grey", "cadenas") :
+    <div class="spaced">${mat("Mon profil et ce qui me concerne", "Coordonnées pour les courriers, logement, aides et obligations", "edition", "green", "tab:profil")}
+    ${ETAT.web ? mat("Analyse avec GPT", ETAT.gpt_active ? "Activée · sur confirmation à chaque envoi" : "Désactivée · via ton relais Supabase", "cadenas", "green", "gpt") + mat("Sauvegarde et restauration", "Sauvegarde chiffrée, restauration testée, export lisible", "telecharger", "violet", "sauvegarde") : ETAT.distant ? note("Ouvert depuis un téléphone relié. Sauvegarde, restauration, import, option GPT et gestion des appareils se font sur l’ordinateur.", "grey", "cadenas") :
       mat("Téléphone", "Ouvrir Lucarne depuis ton téléphone · désactivé par défaut", "accueil", "green", "telephone") +
       mat("Analyse avec GPT", ETAT.gpt_active ? "Activée · sur confirmation à chaque envoi" : "Désactivée · voir le principe", "cadenas", "green", "gpt") +
       mat("Sauvegarde et restauration", "Sauvegarde chiffrée, restauration testée, export lisible", "telecharger", "violet", "sauvegarde")}
@@ -693,13 +702,15 @@ async function reglages() {
     ${mat("Confidentialité", "Ce qui reste sur l’appareil", "information", "grey", "confidentialite")}</div>`);
 }
 async function fenetreGpt() {
+  if (window.LucarneWeb) { try { await window.LucarneWeb.verifierRelais(); } catch (e) { /* hors ligne */ } }
   const g = await api("/api/gpt");
-  pop("Analyse avec GPT", `${pill(g.active ? "Activée" : "Désactivée", g.active ? "green" : "grey")}${g.cle ? "" : pill("Aucune clé sur cet ordinateur", "yellow")}
+  pop("Analyse avec GPT", `${pill(g.active ? "Activée" : "Désactivée", g.active ? "green" : "grey")}${g.cle ? (ETAT.web ? pill("Relais Supabase prêt", "green") : "") : pill(ETAT.web ? "Relais GPT absent" : "Aucune clé sur cet ordinateur", "yellow")}
     <p class="classic">Option facultative. L’application fonctionne entièrement sans elle. Si tu l’actives, avant <b>chaque</b> envoi tu vois le texte exact transmis, le destinataire (OpenAI), le motif et le coût maximal estimé. Tu peux corriger, annuler ou continuer sur l’appareil.</p>
     ${note("Jamais envoyés : ZIP, PDF d’origine, photos, historique complet, identité. Les noms, adresses, numéros, IBAN et références sont masqués sur l’appareil, mais les filtres peuvent se tromper : relis l’aperçu.", "green", "cadenas")}
     <div class="preview">${info("Modèle", esc(g.modele))}${info("Prix pour 1 million de jetons", `${dec(g.prix_entree)} $ entrée · ${dec(g.prix_sortie)} $ sortie`)}${info("Prix vérifiés le", dateFr(g.verifie_le))}${info("Dépensé ce mois-ci (estimation)", dec(g.depense) + "\u00a0€")}${info("Plafond interne mensuel", dec(g.plafond) + "\u00a0€")}</div>
     <label class="field">Plafond mensuel (€)<input id="gp_pl" inputmode="decimal" value="${esc(String(g.plafond).replace(".", ","))}"><small>Ce plafond ne compte que les appels lancés depuis Lucarne. Ce n’est pas une garantie de facturation d’OpenAI : fixe aussi une limite sur ton compte OpenAI.</small></label>
-    ${g.cle ? "" : note("Pour enregistrer ta clé (une fois) : ouvre le Terminal dans le dossier du projet et tape <b>python3 app/lancer.py --configurer-gpt</b>. Elle reste sur cet ordinateur (trousseau macOS) et n’est jamais montrée dans le navigateur.", "yellow", "cle")}
+    ${g.cle ? "" : ETAT.web ? note("Ta clé OpenAI se range dans les secrets de ton projet Supabase, jamais dans le site : crée la fonction « lucarne-gpt » et le secret OPENAI_API_KEY (voir le guide, section GPT). Elle n’apparaît jamais dans le navigateur.", "yellow", "cle")
+      : note("Pour enregistrer ta clé (une fois) : ouvre le Terminal dans le dossier du projet et tape <b>python3 app/lancer.py --configurer-gpt</b>. Elle reste sur cet ordinateur (trousseau macOS) et n’est jamais montrée dans le navigateur.", "yellow", "cle")}
     ${g.active ? "" : `<label class="toggle"><input type="checkbox" id="gp_ok"> J’ai compris : chaque envoi sera vérifié et confirmé par moi.</label>`}
     ${statusLine("gpst")}${footer(btn("reglages", "Retour") + btn("gpplafond", "Enregistrer le plafond", "valider") + (g.active ? btn("gpoff", "Désactiver", "pause") : btn("gpon", "Activer", "valider", "primary")))}`);
 }
@@ -716,6 +727,8 @@ async function apercuGpt(ap) {
     ${footer(btn("gpannuler", "Annuler") + btn("gplocal", "Continuer sur l’appareil", "cadenas") + (ap.possible ? btn("gpenvoyer", "Envoyer à OpenAI", "papier", "primary") : ""))}`, { wide: true });
 }
 function resultatGpt(r) {
+  if (r.motif === "copro") return resultatCopro(r);
+  if (r.motif === "conseils") return resultatConseils(r);
   if (r.motif === "question") {
     CHAT.push({ gpt: true, texte: r.proposition.reponse + (r.proposition.incertitudes.length ? "\nIncertitudes : " + r.proposition.incertitudes.join(" ; ") : "") });
     fermer(); return aller("assistant");
@@ -1109,8 +1122,287 @@ async function fenetreTelephone() {
     <div class="wrap spaced">${btn("appcode", "Ajouter un téléphone", "plus", "primary")}</div><div id="appcodezone"></div>
     <h3 class="section-gap">Téléphones reliés</h3>${apps}${statusLine("apst")}`);
 }
+/* ---------- version 2.2 : profil et aides, copropriété, courriers calculés ---------- */
+const STATUT_AIDE = { important: ["Important", "orange", "information"], a_verifier: ["À vérifier", "yellow", "loupe"], possible: ["Te concerne", "green", "verifie"] };
+const lienExt = (l) => l ? `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.titre)} ↗</a>` : "";
+const ACTION_AIDE = { regularisation: ["regul", "Préparer la régularisation"], relance: ["relance", "Préparer une relance"], copro: ["tab:copro", "Ma copropriété"] };
+
+function carteAide(x) {
+  const [lib, c, ic] = STATUT_AIDE[x.statut] || STATUT_AIDE.possible;
+  const act = x.action && ACTION_AIDE[x.action];
+  return `<div class="box padded aide">${`<div class="bar">${tag(ic, c + " small")}<h3>${esc(x.titre)}</h3>${pill(lib, c)}</div>`}
+    <p class="classic">${esc(x.texte)}</p>
+    <p class="mini">Pourquoi ça te concerne : ${x.pourquoi.map(esc).join(" · ")}</p>
+    ${x.liens.length ? `<p class="mini">${x.liens.map(lienExt).join(" · ")}</p>` : ""}
+    ${act ? `<div class="wrap">${btn(act[0], act[1], "valider", "primary")}</div>` : ""}</div>`;
+}
+async function vProfil() {
+  const p = await api("/api/profil");
+  window._profil = p;
+  const groupes = {};
+  for (const c of p.champs) (groupes[c.groupe] ||= []).push(c);
+  const champ = (c) => {
+    const id = "pf_" + c.cle.replace(/\./g, "_");
+    if (c.type === "choix") return `<label class="field">${esc(c.libelle)}<select id="${id}" data-cle="${esc(c.cle)}"><option value="">Non renseigné</option>${c.choix.map((o) => `<option value="${esc(o.valeur)}"${o.valeur === c.valeur ? " selected" : ""}>${esc(o.libelle)}</option>`).join("")}</select></label>`;
+    return `<label class="field">${esc(c.libelle)}<input id="${id}" data-cle="${esc(c.cle)}" value="${esc(c.valeur ?? "")}"${c.type === "entier" ? ' inputmode="numeric"' : ""}${c.cle === "bailleur.email" ? ' type="email" autocomplete="email"' : ""}></label>`;
+  };
+  const conseils = p.conseils[0];
+  $("#page").innerHTML = heading("Ce qui me concerne", false) + `
+    <p class="classic">Obligations, aides et conseils choisis d’après ton profil. Ce qui ne te concerne pas est écarté, avec la raison. Les règles changent : chaque carte cite sa source (vérifiée le ${dateFr(p.verifie_le)}).</p>
+    ${p.manque.length ? note(`Complète ton profil pour affiner : ${p.manque.slice(0, 4).map((m) => esc(m.libelle.toLowerCase())).join(", ")}${p.manque.length > 4 ? "…" : ""}.`, "yellow", "information") : ""}
+    <div class="aides">${p.aides.map(carteAide).join("") || "<p>Rien d’urgent selon ton profil.</p>"}</div>
+    ${p.ecartees.length ? `<details class="classic"><summary>${p.ecartees.length} sujet(s) écarté(s) : ne te concernent pas</summary>${p.ecartees.map((e) => `<p class="mini"><b>${esc(e.titre)}</b> · ${esc(e.raison)}</p>`).join("")}</details>` : ""}
+    ${p.contacts.length ? `<p class="mini">Conseil gratuit près de chez toi : ${p.contacts.map(lienExt).join(" · ")}</p>` : ""}
+    <section class="box padded section-gap"><div class="bar"><h2>Conseils personnalisés avec GPT</h2>${pill(ETAT.gpt_active ? "Sur confirmation" : "Désactivé", ETAT.gpt_active ? "green" : "grey")}</div>
+      <p class="classic">GPT reçoit seulement un résumé de ton profil (montré en entier avant l’envoi), jamais tes pièces ni ton nom. Il doit dire, pour chaque conseil, sur quoi il s’appuie.</p>
+      ${conseils ? `<p class="mini">Derniers conseils gardés le ${dateFr(conseils.cree_le)} :</p>${(conseils.contenu.conseils || []).map((c) => `<div class="row"><span><b>${esc(c.titre)}</b><small>${esc(c.explication)} · Pourquoi toi : ${esc(c.pourquoi_toi)}${c.lien ? " · " + lienExt(c.lien) : ""}</small></span>${pill(c.urgence === "haute" ? "urgent" : c.urgence === "faible" ? "plus tard" : "normal", c.urgence === "haute" ? "orange" : "grey")}</div>`).join("")}` : ""}
+      <div class="wrap">${ETAT.gpt_active ? btn("gptconseils", "Demander des conseils", "etoile", "primary") : btn("gpt", "Voir l’option GPT", "cadenas")}</div>${statusLine("pfgpt")}</section>
+    <section class="box padded section-gap"><h2>Mon profil</h2>
+      ${Object.entries(groupes).map(([g, cs]) => `<h3 class="section-gap">${esc(g)}</h3><div class="two">${cs.map(champ).join("")}</div>`).join("")}
+      ${statusLine("pfst")}<div class="wrap">${btn("profilok", "Enregistrer mon profil", "valider", "primary")}</div></section>`;
+}
+async function enregistrerProfil() {
+  const valeurs = {};
+  for (const c of window._profil.champs) {
+    const el = $("#pf_" + c.cle.replace(/\./g, "_"));
+    if (!el) continue;
+    const v = el.value.trim();
+    if ((v || null) !== (c.valeur === null || c.valeur === undefined ? null : String(c.valeur))) valeurs[c.cle] = v;
+  }
+  try { const r = await api("/api/profil/enregistrer", { valeurs }); await vProfil(); $("#pfst").textContent = r.modifies ? "Profil enregistré : les cartes ci-dessus sont à jour." : "Rien n’a changé."; $("#pfst").className = "statusline ok"; }
+  catch (e) { $("#pfst").textContent = e.message; }
+}
+
+/* ---------- copropriété ---------- */
+async function vCopro() {
+  const c = await api("/api/copro");
+  const docs = c.documents.map((d) => `<div class="box padded"><div class="bar">${tag("immeuble", "green small")}<h3>${esc(d.nom)}</h3>${pill(d.type_libelle, "green")}</div>
+    ${d.analyse ? `<p class="classic">${esc(d.analyse.resume)}</p><p class="mini">Résumé gardé le ${dateFr(d.analyse.le)} · ${btn("analyse:" + d.analyse.id + ":" + d.id, "Voir l’analyse", "loupe", "link")}</p>`
+      : `<p class="mini">Pas encore résumée.</p>`}
+    <div class="wrap">${btn("doc:" + d.id, "Ouvrir la pièce", "fichier")}${ETAT.gpt_active ? btn("gptdoc:" + d.id + ":copro", d.analyse ? "Analyser à nouveau" : "Résumer avec GPT", "etoile", d.analyse ? "out" : "primary") : ""}</div></div>`).join("");
+  $("#page").innerHTML = heading("Ma copropriété", false) + `
+    ${c.copropriete === "non" ? note("Ton profil indique que le logement n’est pas en copropriété.", "grey") : ""}
+    <p class="classic">Ajoute les procès-verbaux et convocations d’AG, appels de fonds, comptes annuels et budgets. Lucarne les lit sur l’appareil ; avec GPT (sur confirmation), il te les explique simplement, repère les sommes, les dates et ce qui est récupérable sur le locataire. Rien n’est enregistré sans ton choix.</p>
+    <div class="wrap">${btn("pieces", "Ajouter un document de copropriété", "plus", "primary")}${ETAT.gpt_active ? "" : btn("gpt", "Activer l’analyse GPT", "cadenas")}</div>
+    <div class="aides section-gap">${docs || "<p>Aucun document de copropriété pour l’instant.</p>"}</div>
+    <section class="box padded list section-gap"><div class="bar"><h2>Échéances et démarches</h2>${btn("tab:demarches", "Toutes les démarches", "", "link")}</div>
+      ${c.demarches.map((t) => mat(t.titre, t.echeance ? "Échéance le " + dateFr(t.echeance) : "Sans date", "calendrier", t.echeance ? "orange" : "green", "tache:" + t.id)).join("") || "<p>Aucune pour l’instant.</p>"}</section>
+    <section class="box padded list"><div class="bar"><h2>Charges de copropriété</h2>${btn("charges", "Gérer", "", "link")}</div>
+      ${c.copro_mois !== null ? info("Provision mensuelle connue", eur(c.copro_mois)) : ""}
+      ${c.charges.map((x) => info(esc(x.libelle) + ` <small>${esc(x.frequence)} · ${esc(STATUTS[x.statut] || x.statut)}</small>`, eur(x.montant))).join("") || (c.copro_mois === null ? "<p>Aucune charge saisie.</p>" : "")}
+      <p class="mini">Seule une partie des charges de copropriété est récupérable sur le locataire : le décompte annuel du syndic l’indique. ${btn("regul", "Régularisation des charges", "", "link")}</p></section>
+    <details class="classic"><summary>Liens officiels (vérifiés le ${dateFr(c.verifie_le)})</summary>${c.liens.map((l) => `<p>${lienExt(l)}</p>`).join("")}</details>`;
+}
+function blocAnalyseCopro(p, choisir) {
+  const coche = (cls, i, ok, txt) => choisir ? `<label class="toggle"><input type="checkbox" class="${cls}" value="${i}"${ok ? "" : " disabled"}> ${txt}</label>` : `<p>${txt}</p>`;
+  const src = (ok, page) => `${page ? " · page " + page : ""} · ${ok ? "trouvé dans la pièce" : "<b>sans source dans le texte</b>"}`;
+  const RES = { adoptee: ["adoptée", "green"], rejetee: ["rejetée", "grey"], reportee: ["reportée", "yellow"], inconnu: ["résultat inconnu", "grey"] };
+  return `<div class="preview">${info("Document", esc(p.type_libelle || ""))}${info("Date", p.date_document ? dateFr(p.date_document) : "—")}</div>
+    <p class="classic">${esc(p.resume)}</p>
+    ${(p.alertes || []).map((a) => note(esc(a), "orange")).join("")}
+    ${p.decisions.length ? `<h3>Décisions</h3>${p.decisions.map((d) => `<div class="row"><span><b>${esc(d.titre)}</b><small>${esc(d.explication)}${d.montant_cents !== null ? " · " + eurTxt(d.montant_cents) : ""}${src(d.extrait_trouve, d.page)}</small></span>${pill(RES[d.resultat][0], RES[d.resultat][1])}</div>`).join("")}` : ""}
+    ${p.echeances.length ? `<h3>Dates à retenir</h3>${p.echeances.map((e, i) => choisir ? `<div class="row"><label class="toggle"><input type="checkbox" class="cpe" value="${i}"${e.passee ? "" : " checked"}> ${esc(e.libelle)}${src(e.extrait_trouve, e.page)}</label><input type="date" class="cped" data-i="${i}" value="${esc(e.date)}" aria-label="Date pour ${esc(e.libelle)}"></div>` : `<p>${esc(e.libelle)} · ${dateFr(e.date)}</p>`).join("")}<p class="mini">Une date cochée devient une démarche datée. Corrige-la si la pièce dit autre chose.</p>` : ""}
+    ${p.regle_ag ? note(esc(p.regle_ag.texte) + " " + lienExt(p.regle_ag.lien), "yellow", "calendrier") + (choisir ? `<label class="field">Date de réception du procès-verbal (facultatif)<input type="date" id="cprec"></label>` : "") : ""}
+    ${p.sommes.length ? `<h3>Sommes</h3>${p.sommes.map((s, i) => coche("cps", i, s.source_trouvee, `${esc(s.libelle)} : ${eurTxt(s.montant_cents)} · ${esc({ oui: "récupérable sur le locataire", non: "à ta charge", en_partie: "en partie récupérable", inconnu: "récupérable ? à vérifier" }[s.recuperable])}${src(s.source_trouvee, s.page)}`)).join("")}${choisir ? `<p class="mini">Une somme cochée est gardée sur la pièce comme valeur à vérifier, jamais comme paiement.</p>` : ""}` : ""}
+    ${p.demarches.length ? `<h3>Démarches proposées</h3>${p.demarches.map((d, i) => `<div class="box padded">${choisir ? `<label class="toggle"><input type="checkbox" class="cpd" value="${i}" checked> <b>${esc(d.titre)}</b></label>` : `<b>${esc(d.titre)}</b>`}
+      <p class="mini">${esc(d.pourquoi)}${d.lien ? " · " + lienExt(d.lien) : ""}</p>${d.message ? `<details class="classic"><summary>Message préparé${d.destinataire ? " · " + esc(d.destinataire.replace("_", " ")) : ""}</summary><pre class="texte-envoye">${esc(d.message)}</pre></details>` : ""}</div>`).join("")}` : ""}
+    ${p.conseils.length ? `<h3>Conseils</h3><ul>${p.conseils.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${p.questions_syndic.length ? `<h3>Questions à poser au syndic</h3><ul>${p.questions_syndic.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${p.incertitudes.length ? `<details class="classic"><summary>Incertitudes signalées</summary><ul>${p.incertitudes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}`;
+}
+function resultatCopro(r) {
+  const p = r.proposition;
+  window._prop = { r, p };
+  pop("Ce que dit ce document", `${pill("Suggestion à vérifier · rien n’est enregistré", "yellow")}${blocAnalyseCopro(p, true)}
+    <label class="toggle"><input type="checkbox" id="cpgarde" checked> Garder ce résumé sur la pièce</label>
+    ${p.type_document ? `<label class="toggle"><input type="checkbox" id="cpclasse"> Classer la pièce comme « ${esc(p.type_libelle)} »</label>` : ""}
+    ${statusLine("cpst")}${footer(btn("doc:" + r.document_id, "Ignorer") + btn("cpretenir", "Garder ma sélection", "valider", "primary"))}`, { wide: true });
+}
+async function retenirCopro() {
+  const { p } = window._prop;
+  const dates = Object.fromEntries($$(".cped").map((i) => [+i.dataset.i, i.value]));
+  const choix = { garder: $("#cpgarde").checked, classer: $("#cpclasse") ? $("#cpclasse").checked : false,
+    echeances: $$(".cpe:checked").map((c) => ({ i: +c.value, date: dates[+c.value] })), demarches: $$(".cpd:checked").map((c) => +c.value),
+    sommes: $$(".cps:checked").map((c) => +c.value), reception_pv: $("#cprec") ? $("#cprec").value || null : null };
+  try {
+    const n = await api("/api/analyse/retenir", { jeton: p.jeton, choix });
+    fermer(); if (TAB === "copro" || TAB === "documents") await recharger();
+    return toast(`${n.analyse ? "Résumé gardé" : "Résumé non gardé"} · ${n.demarches} démarche(s) ajoutée(s) · ${n.valeurs} valeur(s) à vérifier.`);
+  } catch (e) { $("#cpst").textContent = e.message; }
+}
+async function voirAnalyse(aid, docId) {
+  const r = await api("/api/document?id=" + docId);
+  const a = r.analyses.find((x) => x.id === aid);
+  if (!a) return toast("Analyse introuvable.");
+  pop("Analyse du " + dateFr(a.cree_le), `${pill("Analyse GPT gardée · à vérifier sur la pièce", "yellow")}${blocAnalyseCopro({ ...a.contenu, alertes: a.contenu.alertes || [] }, false)}
+    ${statusLine("anst")}${footer(btn("doc:" + docId, "Ouvrir la pièce", "fichier") + btn("analysesuppr:" + aid, "Retirer ce résumé", "fermer"))}`, { wide: true });
+}
+function resultatConseils(r) {
+  const p = r.proposition;
+  window._prop = { r, p };
+  pop("Conseils pour toi", `${pill("Suggestions à vérifier · rien n’est enregistré", "yellow")}
+    ${p.alertes.map((a) => note(esc(a), "grey")).join("")}
+    ${p.conseils.map((c) => `<div class="box padded"><div class="bar"><h3>${esc(c.titre)}</h3>${pill(c.urgence === "haute" ? "urgent" : c.urgence === "faible" ? "plus tard" : "normal", c.urgence === "haute" ? "orange" : "grey")}</div>
+      <p class="classic">${esc(c.explication)}</p><p class="mini">Pourquoi toi : ${esc(c.pourquoi_toi)}${c.lien ? " · " + lienExt(c.lien) : ""}</p></div>`).join("") || "<p>Aucun conseil retenu.</p>"}
+    ${p.questions.length ? `<h3>Questions pour affiner</h3><ul>${p.questions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><p class="mini">Réponds-y dans ton profil puis redemande des conseils.</p>` : ""}
+    ${p.incertitudes.length ? `<details class="classic"><summary>Incertitudes</summary><ul>${p.incertitudes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}
+    ${statusLine("csst")}${footer(btn("fermer", "Ignorer") + btn("csretenir", "Garder ces conseils", "valider", "primary"))}`, { wide: true });
+}
+
+/* ---------- courriers calculés ---------- */
+async function vLettres() {
+  const l = await api("/api/lettres");
+  $("#page").innerHTML = heading("Courriers calculés", false) + `
+    <p class="classic">Lucarne calcule les sommes à partir de ton dossier, met en page le courrier avec tes coordonnées et celles du locataire, et te donne un PDF et un texte à copier. Rien n’est envoyé : tu relis, signes et envoies toi-même.</p>
+    <div class="halves"><section class="box padded"><h2>Régularisation des charges</h2><p class="classic">Une fois par an, si ton bail prévoit des provisions : charges réelles récupérables contre provisions versées, détail par nature, solde.</p>${btn("regul", "Préparer", "euros", "primary")}</section>
+      <section class="box padded"><h2>Rappel d’impayé</h2><p class="classic">Rappel amiable, puis mise en demeure si besoin : mois concernés, sommes attendues et reçues, total et délai.</p>${btn("relance", "Préparer", "message", "primary")}</section></div>
+    <section class="box padded list section-gap"><div class="bar"><h2>Mes courriers</h2></div>
+      ${l.lettres.map((c) => mat(c.titre, `Préparé le ${dateFr(c.cree_le)} · brouillon, à envoyer toi-même`, c.modele === "relance" ? "message" : "euros", c.modele === "relance" ? "orange" : "violet", "lettre:" + c.id)).join("") || "<p>Aucun courrier pour l’instant.</p>"}</section>`;
+}
+const moisOpts = (sel, debut) => {
+  const out = [], d = new Date(); let a = d.getFullYear() + 1, m = 12;
+  const fin = debut || `${d.getFullYear() - 4}-01`;
+  for (let i = 0; i < 72; i++) { const k = `${a}-${String(m).padStart(2, "0")}`; if (k < fin) break; out.push(`<option value="${k}"${k === sel ? " selected" : ""}>${esc(cap(moisLib(k)))}</option>`); if (--m === 0) { m = 12; a--; } }
+  return out.join("");
+};
+function ligneCharge(x, natures) {
+  return `<div class="rl box padded"><div class="two"><label class="field">Nature<select class="rn">${Object.entries(natures).map(([k, v]) => `<option value="${k}"${k === x.nature ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+    <label class="field">Montant récupérable pour la période (€)<input class="rm" inputmode="decimal" value="${esc(x.montant !== null && x.montant !== undefined ? enSaisie(x.montant) : "")}"></label></div>
+    <label class="field">Intitulé sur le courrier<input class="rlib" value="${esc(x.libelle || "")}" maxlength="120"></label>
+    <div class="two"><label class="field">Justificatif<input class="rj" value="${esc(x.justificatif || "")}" maxlength="120" placeholder="Ex. décompte du syndic 2026"></label>
+    <label class="field">Calcul (facultatif)<input class="rc" value="${esc(x.calcul || "")}" maxlength="160"></label></div>${btn("rlsuppr", "Retirer cette ligne", "fermer", "link")}</div>`;
+}
+async function regulDlg(du, au) {
+  let p;
+  try { p = await api(`/api/regularisation${du ? `?du=${du}&au=${au}` : ""}`); } catch (e) { return erreur(e); }
+  window._regul = p;
+  if (p.forfait) return pop("Régularisation des charges", `${note("Ton bail prévoit un forfait de charges : il ne se régularise pas. Si c’est une erreur, corrige ton profil.", "yellow")}${footer(btn("tab:profil", "Mon profil", "edition", "primary"))}`);
+  const manque = p.manque.map((m) => `<li>${esc(m.texte)} ${m.cle === "loyer.ventilation" ? btn("ventilation", "Confirmer", "", "link") : m.cle === "occupant.identite" ? btn("occupants", "Occupants", "", "link") : btn("tab:profil", "Compléter", "", "link")}</li>`).join("");
+  pop("Régularisation des charges", `
+    ${p.mode === "provisions" ? "" : `<div class="callout yellow">${icon("information")}<p>Ton bail prévoit-il des <b>provisions</b> sur charges (régularisées chaque année) ? ${btn("modecharges:provisions", "Oui, des provisions", "valider", "link")} ${btn("modecharges:forfait", "Non, un forfait", "", "link")}</p></div>`}
+    <div class="two"><label class="field">Du<select id="rgdu">${moisOpts(p.du)}</select></label><label class="field">Au<select id="rgau">${moisOpts(p.au)}</select></label></div>
+    ${btn("regulperiode", "Changer la période", "calendrier", "link")}
+    ${p.en_cours ? note("La période n’est pas terminée : une régularisation se fait d’habitude une fois la période close.", "yellow") : ""}
+    ${p.deja.length ? note(`Déjà préparée pour cette période le ${dateFr(p.deja[0].cree_le)}.`, "grey") : ""}
+    ${manque ? `<div class="callout orange">${icon("information")}<div><p>Avant de créer le courrier, il manque :</p><ul>${manque}</ul></div></div>` : ""}
+    <h3>Provisions versées</h3>
+    <div class="preview">${info("Provisions appelées sur la période", p.provisions.nb ? `${eur(p.provisions.total)} <small>(${esc(p.provisions.texte)})</small>` : "À vérifier")}</div>
+    <label class="toggle"><input type="checkbox" id="rgpsaisie"> Indiquer moi-même le total des provisions</label><label class="field" id="rgpzone" hidden>Total des provisions versées (€)<input id="rgps" inputmode="decimal"></label>
+    <h3>Charges réelles récupérables</h3>
+    <p class="mini">Seulement les charges récupérables sur le locataire, pour la période. Pour la copropriété : la part « récupérable » du décompte annuel du syndic.${p.repere_copro ? ` Repère : provisions de copropriété payées sur la période ≈ ${eurTxt(p.repere_copro)} (toutes charges, récupérables ou non).` : ""}</p>
+    <div id="rglignes">${(p.suggestions.length ? p.suggestions : [{ nature: "copropriete", libelle: p.natures.copropriete, montant: null }]).map((x) => ligneCharge(x, p.natures)).join("")}</div>
+    ${btn("rgligne", "Ajouter une charge", "plus", "link")}
+    <h3>Paiement</h3>
+    <div class="two"><label class="field">Date limite (au moins un mois après l’envoi)<input type="date" id="rgech"></label>
+      <label class="field">Si tu dois rembourser<select id="rgremb"><option value="virement">Par virement</option><option value="deduction">Déduit du loyer suivant</option></select></label></div>
+    <label class="toggle"><input type="checkbox" id="rgnp"> Ajuster la provision mensuelle</label><label class="field" id="rgnpzone" hidden>Nouvelle provision mensuelle (€)<input id="rgnpv" inputmode="decimal"></label>
+    <details class="classic"><summary>Règles appliquées (à vérifier, ${dateFr(p.verifie_le)})</summary><ul>${p.regles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><p>${lienExt(p.lien)}</p></details>
+    <div id="rgapercu"></div>${statusLine("rgst")}
+    ${footer(btn("fermer", "Annuler") + btn("rgcalc", "Calculer", "euros") + btn("rgcreer", "Créer le courrier", "valider", "primary"))}`, { wide: true, init: (d) => {
+      $("#rgpsaisie", d).addEventListener("change", (e) => { $("#rgpzone").hidden = !e.target.checked; });
+      $("#rgnp", d).addEventListener("change", (e) => { $("#rgnpzone").hidden = !e.target.checked; });
+    } });
+}
+function saisieRegul() {
+  const lignes = [];
+  for (const x of $$("#rglignes .rl")) {
+    const m = lireEuros($(".rm", x).value);
+    if (m === null) throw new Error("Montant illisible sur une ligne (laisse 0 si besoin).");
+    lignes.push({ nature: $(".rn", x).value, libelle: $(".rlib", x).value.trim() || $(".rn", x).selectedOptions[0].text, montant: m, justificatif: $(".rj", x).value.trim(), calcul: $(".rc", x).value.trim() });
+  }
+  const c = { du: $("#rgdu").value, au: $("#rgau").value, lignes, remboursement: $("#rgremb").value };
+  if ($("#rgech").value) c.echeance = $("#rgech").value;
+  if ($("#rgpsaisie").checked) { const v = lireEuros($("#rgps").value); if (v === null) throw new Error("Total des provisions illisible."); c.provisions_cents = v; }
+  if ($("#rgnp").checked) { const v = lireEuros($("#rgnpv").value); if (v === null) throw new Error("Nouvelle provision illisible."); c.nouvelle_provision = v; }
+  return c;
+}
+function apercuLettre(r) {
+  const d = r.donnees;
+  const rows = d.type === "regularisation"
+    ? d.lignes.map((x) => info(esc(x.libelle), eur(x.montant))).join("") + info("<b>Total des charges réelles</b>", eur(d.total_reel)) + info(`Provisions versées <small>(${esc(d.provisions.texte)})</small>`, eur(-d.provisions.total)) +
+      `<div class="total">${d.solde > 0 ? "Reste à payer par le locataire" : d.solde < 0 ? "À rembourser au locataire" : "Solde"} <b>${eur(Math.abs(d.solde))}</b></div>`
+    : d.lignes.map((x) => info(esc(x.libelle), eur(x.reste))).join("") + `<div class="total">Total dû <b>${eur(d.total)}</b></div>`;
+  return `<h3 class="section-gap">Aperçu</h3><div class="preview">${rows}</div><details class="classic" open><summary>Texte du courrier</summary><pre class="texte-envoye">${esc(r.texte)}</pre></details>`;
+}
+async function relanceDlg() {
+  const p = await api("/api/relance");
+  window._relance = p;
+  const manque = p.manque.map((m) => `<li>${esc(m.texte)} ${m.cle === "occupant.identite" ? btn("occupants", "Occupants", "", "link") : btn("tab:profil", "Compléter", "", "link")}</li>`).join("");
+  pop("Rappel d’impayé", `
+    ${note("Vérifie d’abord tes relevés : un versement peut simplement ne pas être pointé. " + (p.aide_au_bailleur ? "L’aide au logement t’étant versée, un impayé doit aussi être signalé à la CAF." : ""), "yellow")}
+    ${manque ? `<div class="callout orange">${icon("information")}<div><p>Avant de créer le courrier, il manque :</p><ul>${manque}</ul></div></div>` : ""}
+    <h3>Sommes non reçues</h3>
+    ${p.mois.map((m) => `<label class="toggle"><input type="checkbox" class="rlm" value="${m.mois}"> ${esc(cap(m.libelle))} : reste ${eurTxt(m.reste)} <small>(attendu ${eurTxt(m.attendu)}, pointé ${eurTxt(m.recu)})</small></label>`).join("") || "<p>Aucun mois passé incomplet.</p>"}
+    ${p.regularisations.length ? `<label class="field">Ajouter un solde de régularisation<select id="rlreg"><option value="">Non</option>${p.regularisations.map((x) => `<option value="${x.id}">${esc(x.titre)} · ${eurTxt(x.solde)}</option>`).join("")}</select></label>` : ""}
+    <h3>Ton courrier</h3>
+    <div class="two"><label class="field">Type<select id="rlniv"><option value="amiable">Rappel amiable (lettre simple ou e-mail)</option><option value="mise_en_demeure">Mise en demeure (recommandé avec accusé de réception)</option></select></label>
+      <label class="field">Délai pour payer (jours)<input id="rldel" inputmode="numeric" value="8"></label></div>
+    <label class="field" id="rlprecz" hidden>Date du rappel précédent<input type="date" id="rlprec" value="${esc((p.precedents[0] && p.precedents[0].date) || "")}"></label>
+    <p class="mini">${p.liens.map(lienExt).join(" · ")}</p>
+    <div id="rgapercu"></div>${statusLine("rgst")}
+    ${footer(btn("fermer", "Annuler") + btn("rlcalc", "Calculer", "euros") + btn("rlcreer", "Créer le courrier", "valider", "primary"))}`, { wide: true, init: (d) => {
+      $("#rlniv", d).addEventListener("change", (e) => { const m = e.target.value === "mise_en_demeure"; $("#rlprecz").hidden = !m; $("#rldel").value = m ? 15 : 8; });
+    } });
+}
+function saisieRelance() {
+  const c = { mois: $$(".rlm:checked").map((x) => x.value), niveau: $("#rlniv").value, delai_jours: parseInt($("#rldel").value, 10) || null };
+  if ($("#rlreg") && $("#rlreg").value) c.regularisation = +$("#rlreg").value;
+  if (c.niveau === "mise_en_demeure" && $("#rlprec").value) c.rappel_du = $("#rlprec").value;
+  return c;
+}
+async function ouvrirLettre(id) {
+  const r = await api("/api/lettre?id=" + id);
+  window._lettre = r;
+  pop(r.objet, `${pill("Brouillon · à relire, signer et envoyer toi-même", "yellow")}${apercuLettre(r)}${statusLine("ltst")}
+    ${footer(btn("lettrecopier", "Copier le texte", "copier") + btn("lettrepdf:" + id, "Télécharger le PDF", "telecharger", "primary"))}`, { wide: true });
+}
+async function pdfLettre(id) {
+  const f = await telecharger("/api/lettre.pdf?id=" + id);
+  enregistrerFichier(f.octets, f.nom, "application/pdf");
+}
+
+async function handle22(k, v, el) {
+  switch (k) {
+    case "profilok": return enregistrerProfil();
+    case "gptconseils": try { return apercuGpt(await api("/api/gpt/preparer", { motif: "conseils" })); } catch (e) { $("#pfgpt").textContent = e.message; return; }
+    case "cpretenir": return retenirCopro();
+    case "csretenir": try { await api("/api/analyse/retenir", { jeton: window._prop.p.jeton, choix: { garder: true } }); fermer(); if (TAB === "profil") await recharger(); return toast("Conseils gardés dans « Ce qui me concerne »."); } catch (e) { $("#csst").textContent = e.message; return; }
+    case "analyse": { const [aid, did] = v.split(":"); return voirAnalyse(+aid, +did); }
+    case "analysesuppr": try { await api("/api/analyse/retirer", { id: +v }); fermer(); await recharger(); return toast("Résumé retiré. La pièce reste intacte."); } catch (e) { return erreur(e); }
+    case "regul": return regulDlg();
+    case "regulperiode": return regulDlg($("#rgdu").value, $("#rgau").value);
+    case "modecharges": try { await api("/api/profil/enregistrer", { valeurs: { "loyer.mode_charges": v } }); return regulDlg($("#rgdu").value, $("#rgau").value); } catch (e) { return erreur(e); }
+    case "rgligne": $("#rglignes").insertAdjacentHTML("beforeend", ligneCharge({ nature: "autre", libelle: "", montant: null }, window._regul.natures)); return;
+    case "rlsuppr": el.closest(".rl").remove(); return;
+    case "rgcalc": case "rgcreer": try {
+      const c = saisieRegul(); if (k === "rgcreer") c.creer = true;
+      const r = await api("/api/regularisation/calculer", c);
+      $("#rgapercu").innerHTML = apercuLettre(r);
+      if (k === "rgcreer") { await pdfLettre(r.id); fermer(); if (TAB === "lettres") await recharger(); return toast("Courrier créé : PDF téléchargé. Retrouve-le dans Courriers calculés."); }
+      $("#rgst").textContent = "Calcul à jour. Relis l’aperçu puis crée le courrier."; $("#rgst").className = "statusline ok"; return;
+    } catch (e) { $("#rgst").textContent = e.message; $("#rgst").className = "statusline"; return; }
+    case "relance": return relanceDlg();
+    case "rlcalc": case "rlcreer": try {
+      const c = saisieRelance(); if (k === "rlcreer") c.creer = true;
+      const r = await api("/api/relance/calculer", c);
+      $("#rgapercu").innerHTML = apercuLettre(r);
+      if (k === "rlcreer") { await pdfLettre(r.id); fermer(); if (TAB === "lettres") await recharger(); return toast("Courrier créé : PDF téléchargé."); }
+      $("#rgst").textContent = "Calcul à jour. Relis l’aperçu puis crée le courrier."; $("#rgst").className = "statusline ok"; return;
+    } catch (e) { $("#rgst").textContent = e.message; $("#rgst").className = "statusline"; return; }
+    case "lettre": return ouvrirLettre(+v);
+    case "lettrepdf": try { await pdfLettre(+v); $("#ltst").textContent = "PDF téléchargé."; } catch (e) { $("#ltst").textContent = e.message; } return;
+    case "lettrecopier": { let ok = false; try { await navigator.clipboard.writeText(window._lettre.texte); ok = true; } catch (e) { /* sélection manuelle */ }
+      $("#ltst").textContent = ok ? "Texte copié. Rien n’est envoyé : colle-le où tu veux." : "Copie impossible ici : sélectionne le texte ci-dessus."; return; }
+    case "courriers": return aller("lettres");
+  }
+}
+
+const PAGES = () => ({ accueil: vAccueil, budget: vBudget, documents: vDocuments, demarches: vDemarches, assistant: vAssistant, compta: vCompta,
+  profil: vProfil, copro: vCopro, lettres: vLettres });
+const NAV_DE = { compta: "budget", lettres: "budget", copro: "documents", profil: "accueil" };
+const TITRES = { compta: "Comptabilité", lettres: "Courriers calculés", copro: "Ma copropriété", profil: "Ce qui me concerne" };
 async function fond() {
-  try { await ({ accueil: vAccueil, budget: vBudget, documents: vDocuments, demarches: vDemarches, assistant: vAssistant, compta: vCompta })[TAB](); } catch (e) { /* l’écran se recharge au prochain passage */ }
+  try { await PAGES()[TAB](); } catch (e) { /* l’écran se recharge au prochain passage */ }
 }
 
 async function handle(a, el) {
@@ -1285,7 +1577,8 @@ async function handle(a, el) {
     case "gpon": if (!$("#gp_ok").checked) { $("#gpst").textContent = "Coche d’abord la case pour confirmer."; return; }
       try { await api("/api/gpt/reglages", { active: true, confirme: true }); await rafraichirEtat(); await fenetreGpt(); $("#gpst").textContent = "Analyse GPT activée. Chaque envoi sera vérifié."; return; } catch (e) { $("#gpst").textContent = e.message; return; }
     case "gpoff": await api("/api/gpt/reglages", { active: false }); await rafraichirEtat(); await fenetreGpt(); $("#gpst").textContent = "Analyse GPT désactivée."; return;
-    case "gptdoc": try { return apercuGpt(await api("/api/gpt/preparer", { motif: "piece", document_id: +v })); } catch (e) { $("#docst").textContent = e.message; return; }
+    case "gptdoc": { const [id, motif] = v.split(":"); try { return apercuGpt(await api("/api/gpt/preparer", { motif: motif || "piece", document_id: +id })); }
+      catch (e) { const s = $("#docst"); if (s) s.textContent = e.message; else erreur(e); return; } }
     case "gptq": { const q = CHAT[+v]?.texte; try { return apercuGpt(await api("/api/gpt/preparer", { motif: "question", question: q })); } catch (e) { return erreur(e); } }
     case "gpannuler": await api("/api/gpt/annuler", { jeton: window._gpt.jeton }); fermer(); return toast("Rien n’a été envoyé.");
     case "gplocal": await api("/api/gpt/annuler", { jeton: window._gpt.jeton }); fermer(); return toast("Rien n’a été envoyé. Tu continues sur l’appareil.");
@@ -1320,6 +1613,7 @@ async function handle(a, el) {
       if (cle === "gestion.jour_exigibilite") { val = parseInt(val, 10); if (!(val >= 1 && val <= 31)) { $("#dst").textContent = "Jour entre 1 et 31."; return; } }
       if ((cle.endsWith("mois_changement") || cle.endsWith("debut_indique")) && !/^\d{4}-(0[1-9]|1[0-2])$/.test(val)) { $("#dst").textContent = "Format AAAA-MM attendu."; return; }
       try { await api("/api/valeur", { cle, valeur: val, statut: "confirme" }); await monDossier(); $("#dst").textContent = "Enregistré, ancienne valeur conservée dans les corrections."; return; } catch (e) { $("#dst").textContent = e.message; return; } }
+    default: return handle22(k, v, el);
   }
 }
 document.addEventListener("click", (e) => {

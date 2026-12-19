@@ -75,3 +75,11 @@ td.n,th.n{text-align:right}
 a.click{color:var(--ink)}a.click.primary{color:#fff}
 
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;word-break:break-all}
+
+/* 2.2 : cartes « Ce qui me concerne », copropriété, courriers */
+.aides{display:grid;gap:12px;margin-top:12px}
+.aide .bar,.aides .box .bar{gap:10px;align-items:center}
+.aide h3,.aides .box h3{margin:0;flex:1;font-size:1.02rem}
+.aides .classic{margin:.5em 0}
+#rglignes .rl{margin:10px 0}
+.row input[type=date].cped{max-width:11em;margin-left:auto}
