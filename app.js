@@ -103,6 +103,8 @@ function fermer() {
   if (d.open) d.close();
 }
 dlg().addEventListener("close", () => {
+  // L'événement « close » arrive après coup : si une nouvelle fenêtre s'est ouverte entre-temps, on n'y touche pas.
+  if (dlg().open) return;
   dlg().innerHTML = "";
   const r = RETOUR; RETOUR = null;
   if (!r) return;
