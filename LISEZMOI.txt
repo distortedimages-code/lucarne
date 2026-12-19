@@ -1,0 +1,3 @@
+Version web de Lucarne. Ce dossier ne contient aucune donnée personnelle.
+Héberge-le tel quel (GitHub Pages, Netlify, Cloudflare Pages). La configuration publique est dans config.js.
+Bibliothèques incluses : voir le dossier licences.

@@ -1,0 +1,40 @@
+{
+  "nom": "Lucarne",
+  "palette": {
+    "ink": "#153E35",
+    "pine": "#105749",
+    "paper": "#F6F9F7",
+    "sky": "#DDF2E8",
+    "apricot": "#FFBC5F",
+    "rust": "#99491C",
+    "secondary": "#506C66",
+    "line": "#DCE7E1",
+    "white": "#FFFFFF"
+  },
+  "polices": {
+    "titre": "Fraunces",
+    "courant": "DM Sans"
+  },
+  "taille_px": {
+    "texte": 16,
+    "cible_min": 44,
+    "icone": 24,
+    "contenu_max": 1120,
+    "rayon_carte": 22,
+    "rayon_bouton": 13,
+    "espacement": [
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      32
+    ]
+  },
+  "largeurs_px": {
+    "empiler": 970,
+    "mobile": 750
+  },
+  "transition_ms": 180
+}

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f9f7">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.supabase.co; frame-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Lucarne</title>
+<link rel="icon" type="image/png" sizes="192x192" href="identite/icone-app-192.png">
+<link rel="apple-touch-icon" href="identite/icone-app-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="identite/interface.css">
+<link rel="stylesheet" href="lucarne.css">
+</head>
+<body>
+<a class="vh-focus" href="#page">Aller au contenu</a>
+<header class="head"><div class="shell">
+  <button type="button" class="brand" data-a="tab:accueil" aria-label="Accueil"><img src="identite/symbole.svg" alt="" width="34" height="36"><span id="nomApp">Lucarne</span></button>
+  <nav aria-label="Rubriques" id="nav" hidden></nav>
+  <div class="flex"><span class="pill" id="badgeSync" hidden></span><span class="pill" id="badgeDemo" hidden>Démo</span><button type="button" id="prefs" class="round out" data-a="reglages" aria-label="Réglages" hidden></button></div>
+</div></header>
+<main id="page" class="shell" tabindex="-1">
+  <section id="connexion" class="welcome" hidden>
+    <h1 tabindex="-1" id="cxTitre">Bienvenue</h1>
+    <p class="spaced" id="cxIntro">Connecte-toi pour retrouver ton dossier sur tous tes appareils.</p>
+    <section class="hero spaced"><div class="copy">
+      <form id="cxForm" novalidate>
+        <div id="cxConfig" hidden>
+          <label class="field">Adresse du projet Supabase<input id="cxUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://xxxx.supabase.co"></label>
+          <label class="field">Clé publique (anon ou publishable)<input id="cxCle" autocomplete="off" placeholder="eyJ… ou sb_publishable_…"></label>
+        </div>
+        <div id="cxIdent">
+          <label class="field">Adresse e-mail<input id="cxEmail" type="email" autocomplete="username" inputmode="email"></label>
+          <label class="field" id="cxMdpZone">Mot de passe<input id="cxMdp" type="password" autocomplete="current-password" minlength="10"></label>
+        </div>
+        <div class="wrap spaced" id="cxBoutons"></div>
+        <p class="statusline" role="status" id="cxMsg"></p>
+      </form>
+    </div><div class="art" aria-hidden="true"><img src="identite/illustrations/quartier.svg" alt=""></div></section>
+    <p class="note" id="cxNote"></p>
+  </section>
+  <section id="chargement" class="welcome" hidden><h1 tabindex="-1">Ouverture de ton dossier</h1><p class="spaced" role="status" id="chMsg">Chargement…</p></section>
+</main>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<div class="notice" role="status" aria-live="polite" id="toast"></div>
+<div class="vh" role="status" aria-live="polite" id="annonce"></div>
+<input type="file" id="fichier" hidden>
+<noscript>Lucarne a besoin de JavaScript, activé dans ton navigateur.</noscript>
+<script src="config.js"></script>
+<script src="supabase.js"></script>
+<script src="pyodide/pyodide.js"></script>
+<script src="crypto.js"></script>
+<script src="pont.js"></script>
+</body>
+</html>

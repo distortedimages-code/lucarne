@@ -1,0 +1,5 @@
+Pyodide 314.0.8 (https://github.com/pyodide/pyodide) est distribué sous licence Mozilla Public License 2.0 :
+https://www.mozilla.org/en-US/MPL/2.0/
+Les fichiers pyodide.js, pyodide.asm.mjs, pyodide.asm.wasm, python_stdlib.zip et pyodide-lock.json sont repris
+sans modification du paquet npm « pyodide » 314.0.8. Le code source correspondant est disponible à l’adresse ci-dessus.
+CPython (Python Software Foundation License) est inclus dans python_stdlib.zip et pyodide.asm.wasm.

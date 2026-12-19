@@ -1,0 +1,77 @@
+/* Lucarne : compléments à identite/interface.css (référence visuelle), polices locales sous licence OFL. */
+@font-face{font-family:DM;font-weight:400;font-display:swap;src:url(identite/polices/DMSans_400Regular.ttf) format("truetype")}
+@font-face{font-family:DM;font-weight:700;font-display:swap;src:url(identite/polices/DMSans_700Bold.ttf) format("truetype")}
+@font-face{font-family:Fraunces;font-weight:400;font-display:swap;src:url(identite/polices/Fraunces_400Regular.ttf) format("truetype")}
+:root{--font:DM,system-ui,"Avenir Next",Arial,sans-serif;--title:Fraunces,Georgia,serif}
+[hidden]{display:none!important}
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.vh-focus{position:absolute;left:-999px;top:8px;z-index:20;background:#fff;padding:10px 14px;border-radius:12px}
+.vh-focus:focus{left:8px}
+.brand img{width:34px;height:36px}
+@media(max-width:750px){.brand img{width:28px;height:32px}}
+.art img{width:100%;height:auto;display:block}
+.sun img{width:42px;height:auto}
+.welcome{max-width:720px;margin:0 auto}
+.welcome .hero{display:block;padding:0}
+.welcome .copy{width:100%;padding:30px 30px 8px}
+.welcome .art{position:relative;width:min(92%,560px);margin:0 0 0 auto}
+.choice{display:grid;gap:12px;margin-top:22px}
+.choice button{width:100%;justify-content:flex-start;text-align:left;padding:16px 18px;border-radius:16px;font-size:1rem}
+.choice button span small{display:block;font-weight:400;margin-top:2px}
+.choice .primary small{color:#dcefe6}
+.amount.minus,.minus{color:var(--ink)}
+.muted.mini{font-size:.82rem}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:.82rem;font-weight:700;color:var(--sub)}
+.chip .ico{width:16px;height:16px}
+.preview pre,.texte-envoye{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.9rem;margin:0}
+.statusline{font-size:.875rem;margin-top:10px;color:var(--sub)}
+.statusline.ok{color:var(--pine);font-weight:700}
+dialog.wide{max-width:1000px}
+.cote{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}
+.cote .page{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--paper)}
+.cote iframe{width:100%;height:60vh;border:0;display:block;background:#fff}
+.cote img.piece{width:100%;height:auto;display:block}
+@media(max-width:750px){.cote{grid-template-columns:1fr}.cote iframe{height:48vh}}
+.fields .row{flex-wrap:wrap}
+.fields .acts{display:flex;flex-wrap:wrap;gap:6px;width:100%;padding-left:52px}
+@media(max-width:470px){.fields .acts{padding-left:0}}
+.acts button{min-height:44px;font-size:.88rem;padding:8px 11px}
+.lignes{display:grid;gap:10px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:0 12px}
+.two .field{margin:10px 0}
+.field small{font-weight:400}
+.toggle{display:flex;align-items:center;gap:12px;min-height:44px;font-weight:700}
+.toggle input{width:24px;height:24px;accent-color:var(--pine);flex:none}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--sub);font-weight:700}
+td.n,th.n{text-align:right}
+.split{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:750px){.split{grid-template-columns:1fr}}
+.scen{padding:18px}
+.scen strong{display:block;font-size:1.5rem;letter-spacing:-.04em;margin:6px 0}
+.section-gap{margin-top:22px}
+.box h2+p{margin-top:8px}
+.list .row small{overflow-wrap:anywhere}
+.bubble.gpt{background:var(--honey);border-color:#ecd9b3}
+.legende{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.85rem;color:var(--sub);margin-top:10px}
+.legende i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.legende i.a{background:#3a8269}.legende i.b{background:#e68d60}.legende i.c{background:var(--mint)}
+.progress i{display:block;height:100%}
+.progress i:nth-child(3){background:transparent}
+.mois-grille{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mois-grille button{padding-inline:4px;font-size:.9rem}
+.mois-annee{margin:14px 0 6px;font-weight:700}
+.doc{min-height:150px}
+.doc .extrait{font-size:.86rem;color:var(--sub)}
+.masque{letter-spacing:.1em}
+.erreur-page{max-width:640px}
+.contrast .pill.grey{border:1px solid var(--line)}
+@media(prefers-contrast:more){:root{--sub:#193c32;--line:#859f94}}
+.list .pill,.tasklist .pill{white-space:nowrap}
+.hero .plain:hover{background:#c9e8d9}
+.scen{display:grid;justify-items:start;gap:2px}.scen .link{margin:4px 0 0 -13px}
+a.click{color:var(--ink)}a.click.primary{color:#fff}
+
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;word-break:break-all}
