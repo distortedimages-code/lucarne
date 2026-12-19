@@ -243,6 +243,19 @@ async function choisirMois() {
 }
 
 /* ---------- budget ---------- */
+function attenduActuel(d) {
+  const r = (d.mois || []).slice().reverse().find((x) => x.attendu !== null);
+  return r ? { mois: r.mois, total: r.attendu, loyer: r.loyer_cc, accessoires: r.accessoires || [] } : null;
+}
+const detailAttendu = (a) => a.accessoires.length ? `loyer ${eurTxt(a.loyer)} + ${a.accessoires.map((x) => esc(x.libelle.toLowerCase()) + " " + eurTxt(x.montant)).join(" + ")}` : "loyer charges comprises";
+function blocAttendu(d) {
+  const a = attenduActuel(d);
+  if (!a) return `<p class="note">Montant du loyer inconnu. ${btn("accessoires", "Indiquer le montant attendu", "", "link")}</p>`;
+  const futurs = (d.accessoires || []).filter((x) => x.depuis > a.mois);
+  return `<div class="attendu"><span><small>Virement attendu chaque mois</small><b>${eur(a.total)}</b><small>${detailAttendu(a)}</small></span>${btn("accessoires", "Modifier", "edition", "link", ' aria-label="Modifier le montant attendu chaque mois"')}</div>
+    ${futurs.length ? `<p class="note">${futurs.map((x) => `${esc(x.libelle)} ${eurTxt(x.montant)} attendu à partir de ${esc(moisLib(x.depuis))}`).join(", ")}.</p>` : ""}
+    ${!(d.accessoires || []).length ? `<p class="note">Un garage, un parking ou une cave loué en plus ? ${btn("accessoires", "L’ajouter au montant attendu", "", "link")}</p>` : ""}`;
+}
 async function vBudget() {
   const [b, d, an] = await Promise.all([bilan(MOISSEL), api("/api/budget"), api("/api/annee").catch(() => null)]);
   const pret = b.depenses.find((x) => x.libelle === "Mensualité du prêt"), copro = b.depenses.find((x) => x.libelle === "Copropriété");
@@ -257,9 +270,8 @@ async function vBudget() {
     "loyermois:" + r.mois, `<span class="end">${pill(STATUTS[r.statut] || r.statut, r.statut === "pointe" ? "green" : r.statut === "a_verifier" ? "grey" : "orange")}</span>`);
   const loyers = `<section class="box padded list section-gap"><div class="bar"><h2>Loyers mois par mois</h2>${btn("pointer:", "Pointer", "plus", "link", ' aria-label="Pointer un versement"')}</div>
     ${d.ecarts.map((e) => note(esc(e.texte), "yellow")).join("")}
-    ${!d.ventilation ? `<p class="note">Montants charges comprises, tels que déclarés. La répartition hors charges / charges reste à confirmer avant toute quittance. ${btn("ventilation", "Confirmer la répartition", "", "link")}</p>` : ""}
-    <p class="note">${(d.accessoires || []).length ? "En plus du loyer : " + d.accessoires.map((x) => `${esc(x.libelle)} ${eurTxt(x.montant)} par mois depuis ${esc(moisLib(x.depuis))}${x.jusqu_a ? " jusqu’à " + esc(moisLib(x.jusqu_a)) : ""}`).join(", ") + ". Il est compté dans le montant attendu chaque mois. " + btn("accessoires", "Modifier", "", "link")
-      : "Un garage, un parking ou une cave loué en plus du logement ? " + btn("accessoires", "L’ajouter au montant attendu", "", "link")}</p>
+    ${!d.ventilation || (mois[0] && mois[0].attendu !== null && mois[0].loyer_hc === null) ? `<p class="note">Montants charges comprises, tels que déclarés. La répartition hors charges / charges reste à confirmer avant toute quittance. ${btn("ventilation", "Confirmer la répartition", "", "link")}</p>` : ""}
+    ${blocAttendu(d)}
     <div id="moisListe">${mois.slice(0, 6).map(ligneMois).join("")}</div>
     ${mois.length > 6 ? btn("toutmois", `Afficher les ${mois.length} mois`, "choix", "link") : ""}</section>`;
   const pr = d.pret;
@@ -575,7 +587,7 @@ async function rapprochement() {
     ${statusLine("bkst")}`, { wide: true });
 }
 const ST_PAIE = { paye: ["Pointé", "green", "verifie"], trouve: ["Trouvé", "green", "verifie"], partiel: ["Incomplet", "orange", "information"],
-  absent: ["Pas trouvé", "orange", "information"], hors_releve: ["Hors relevé", "grey", "horloge"], different: ["Montant différent", "yellow", "information"],
+  absent: ["Pas trouvé", "orange", "information"], plus: ["Plus que prévu", "yellow", "information"], hors_releve: ["Hors relevé", "grey", "horloge"], different: ["Montant différent", "yellow", "information"],
   coherent: ["Cohérent", "green", "verifie"], ecart: ["Écart", "yellow", "information"], info: ["À comparer", "grey", "information"] };
 const stPaie = (s) => pill(...(ST_PAIE[s] || ["?", "grey"]).slice(0, 2));
 const lignePaie = (l) => l ? `${dateFr(l.date)} · ${esc(l.libelle)} · ${eurTxt(l.montant)}` : "";
@@ -588,6 +600,8 @@ async function verifPaiements(message) {
   pop("Tout a-t-il été payé ?", `${message ? note(esc(message), "green", "verifie") : ""}
     <p>Relevé du ${dateFr(v.du)} au ${dateFr(v.au)} · ${v.nb_lignes} opération(s). Il ne montre que ce compte : un paiement fait depuis un autre compte n’y apparaît pas.</p>
     ${titre("Loyers", r.loyers_ok, r.loyers)}
+    ${v.attendu_actuel ? `<p class="mini">Virement attendu chaque mois : <b>${eurTxt(v.attendu_actuel.total)}</b> (${detailAttendu(v.attendu_actuel)}). ${btn("accessoires", "Modifier", "", "link")}</p>` : ""}
+    ${v.habitude && v.habitude.avance ? `<p class="mini">Ton locataire vire d’habitude vers le ${v.habitude.jour} du mois précédent : un virement de fin de mois compte pour le mois suivant.</p>` : ""}
     ${v.loyers.map((x) => `<div class="row"><span><b>${esc(cap(x.libelle))} · ${eurTxt(x.attendu)}</b><small>${esc(x.texte)}${x.lignes.length ? "<br>" + x.lignes.map(lignePaie).join("<br>") : ""}</small></span><span class="end">${stPaie(x.statut)}</span></div>`).join("") || "<p>Aucun loyer attendu sur cette période.</p>"}
     ${v.sans_depenses ? `<p class="mini">Relevé limité aux versements reçus : les dépenses (prêt, syndic, impôts) ne sont pas vérifiées.</p>` : ""}
     ${v.jour_paiement_connu ? "" : `<p class="mini">Jour de paiement du loyer inconnu : Lucarne laisse dix jours. Indique-le dans « Mon dossier » pour plus de précision.</p>`}
@@ -599,7 +613,7 @@ async function verifPaiements(message) {
       ${v.copro.lignes.map((l) => `<p class="mini">${lignePaie(l)}</p>`).join("")}` : ""}
     ${v.depenses.length ? titre("Autres dépenses connues", r.depenses_ok, r.depenses) + v.depenses.map((x) => `<div class="row"><span><b>${esc(x.libelle)} · ${eurTxt(x.attendu)}${x.date ? " · prévu le " + dateFr(x.date) : " par an"}</b><small>${x.ligne ? lignePaie(x.ligne) : (x.lignes || []).map(lignePaie).join("<br>") || (x.statut === "hors_releve" ? "Paiement annuel : sans doute à une autre période que ce relevé" : "Pas dans ce relevé (payé à une autre date ou depuis un autre compte ?)")}</small></span><span class="end">${stPaie(x.statut)}</span></div>`).join("") : ""}
     ${v.non_expliques.length ? `<details class="classic section-gap"><summary>${v.non_expliques.length} opération(s) que Lucarne n’explique pas</summary>${v.non_expliques.map((l) => `<p class="mini">${lignePaie(l)}</p>`).join("")}<p class="mini">Une dépense liée au logement ? Ajoute-la dans Budget → Charges.</p></details>` : ""}
-    ${statusLine("vpst")}${footer(btn("banque", "Relevé bancaire", "banque") + (r.loyers_a_voir ? btn("relance", "Préparer une relance", "message") : ""))}`, { wide: true });
+    ${statusLine("vpst")}${footer(btn("banque", "Relevé bancaire", "banque") + (r.loyers_plus ? btn("accessoires", "Montant attendu", "edition") : "") + (r.loyers_a_voir ? btn("relance", "Préparer une relance", "message") : ""))}`, { wide: true });
 }
 async function importerCsv() {
   const [f] = await choisirFichiers(".csv,.xlsx,.xls,.txt,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -613,13 +627,16 @@ async function importerCsv() {
     <p class="mini">Les lignes d’information au-dessus des titres (titulaire, numéro de compte) ne sont pas gardées.</p>
     <div class="two">${roles.map(([k, l]) => `<label class="field">${l}${sel(k)}</label>`).join("")}</div>
     <div class="box padded"><label class="toggle"><input type="checkbox" id="flt"${(a.filtre.mots || []).length ? " checked" : ""}> Ne garder que les lignes de la location</label>
-      <label class="field">Mots à chercher dans le libellé (séparés par des virgules)<input id="fltm" value="${esc((a.filtre.mots || []).join(", "))}" placeholder="Ex. FALZON, CAF"></label>
+      <label class="field">Mots à chercher dans le libellé (séparés par des virgules)<input id="fltm" value="${esc((a.filtre.mots || []).join(", "))}" placeholder="Ex. DUPONT, CAF"></label>
+      ${caseMontants(a.filtre)}
       <label class="toggle"><input type="checkbox" id="fltd"${a.filtre.depenses ? " checked" : ""}> Garder aussi les dépenses du logement (prêt, syndic, assurance, impôts)</label>
       <p class="mini">Les autres lignes de ton compte ne sont pas enregistrées dans Lucarne.</p></div>
     <div id="ap"></div>${statusLine("csvst")}
     ${footer(btn("banque", "Retour") + btn("csvvoir", "Aperçu", "loupe") + btn("csvok", "Importer", "valider", "primary"))}`, { wide: true });
 }
-const filtreReleve = () => $("#flt") && $("#flt").checked ? { mots: $("#fltm").value.split(",").map((x) => x.trim()).filter((x) => x.length >= 2), depenses: $("#fltd").checked } : null;
+const caseMontants = (f) => (f.attendus || []).length ? `<label class="toggle"><input type="checkbox" id="fltn"${f.montants !== false ? " checked" : ""}> Garder aussi les virements reçus de ${f.attendus.slice(0, 3).map(eurTxt).join(" ou ")}, même sans ce nom (payé depuis un autre compte)</label>` : "";
+const lireFiltre = () => ({ mots: $("#fltm").value.split(",").map((x) => x.trim()).filter((x) => x.length >= 2), depenses: $("#fltd").checked, montants: $("#fltn") ? $("#fltn").checked : true });
+const filtreReleve = () => $("#flt") && $("#flt").checked ? lireFiltre() : null;
 const colonnes = () => Object.fromEntries(["date", "montant", "credit", "debit", "libelle", "ident"].map((k) => [k, $("#c_" + k).value]).filter(([, v]) => v !== "").map(([k, v]) => [k, +v]));
 async function occupants() {
   const d = await api("/api/budget");
@@ -1404,21 +1421,40 @@ function dlgAccessoires() {
   const d = window._budget;
   const acc = (d && d.accessoires) || [];
   const x = acc[0] || { libelle: "Garage", montant: null, depuis: "", jusqu_a: null };
+  const cond = ((d && d.conditions) || []).slice(-1)[0] || null;
   const auj = new Date(), moisAuj = `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
-  pop("Garage ou parking en plus du loyer", `<p>Le montant s’ajoute au loyer attendu chaque mois : un mois n’est « pointé en totalité » que si tout est reçu. Il compte dans tes recettes et figure sur les quittances.</p>
-    <div class="two"><label class="field">Intitulé<input id="acl" value="${esc(x.libelle)}" maxlength="60"></label><label class="field">Montant par mois (€)<input id="acm" inputmode="decimal" value="${esc(x.montant ? enSaisie(x.montant) : "")}" placeholder="25"></label>
+  window._loyerAvant = cond ? { montant: cond.loyer_cc, depuis: cond.depuis } : null;
+  pop("Montant attendu chaque mois", `<p>Ce que ton locataire doit te virer chaque mois. Lucarne s’en sert pour savoir quels mois sont payés en totalité et lesquels sont incomplets, dans le budget comme dans ton relevé.</p>
+    <h3>Loyer</h3>
+    <div class="two"><label class="field">Loyer charges comprises (€)<input id="lym" inputmode="decimal" value="${esc(cond ? enSaisie(cond.loyer_cc) : "")}" placeholder="845"></label>
+      <label class="field">Ce montant s’applique depuis<input id="lyd" type="month" value="${esc(cond ? cond.depuis : moisAuj)}"></label></div>
+    <p class="mini">${cond ? `Actuellement ${eurTxt(cond.loyer_cc)} depuis ${esc(moisLib(cond.depuis))} (${esc(STATUTS[cond.statut] || cond.statut)}). Les mois d’avant gardent leur montant.` : "Aucun loyer connu."}</p>
+    <h3 class="section-gap">Garage, parking ou cave en plus</h3>
+    <div class="two"><label class="field">Intitulé<input id="acl" value="${esc(x.libelle)}" maxlength="60"></label><label class="field">Montant par mois (€, vide si rien)<input id="acm" inputmode="decimal" value="${esc(x.montant ? enSaisie(x.montant) : "")}" placeholder="25"></label>
       <label class="field">Depuis (mois)<input id="acd" type="month" value="${esc(x.depuis || moisAuj)}"></label><label class="field">Jusqu’à (facultatif)<input id="acf" type="month" value="${esc(x.jusqu_a || "")}"></label></div>
-    ${note("Pense à l’écrire dans le bail (un avenant suffit) : c’est ta preuve si un paiement manque.", "grey", "information")}
-    ${statusLine("acst")}${footer((acc.length ? btn("accsuppr", "Retirer", "fermer") : btn("fermer", "Annuler")) + btn("accok", "Enregistrer", "valider", "primary"))}`, { focus: "#acm" });
+    <div class="total" id="lytot" aria-live="polite"></div>
+    ${note("Le garage compte dans tes recettes et figure sur les quittances. Pense à l’écrire dans le bail (un avenant suffit) : c’est ta preuve si un paiement manque.", "grey", "information")}
+    ${statusLine("acst")}${footer(btn("fermer", "Annuler") + btn("accok", "Enregistrer", "valider", "primary"))}`, { focus: "#lym", init: () => {
+      const calc = () => { const l = lireEuros($("#lym").value), g = $("#acm").value.trim() ? lireEuros($("#acm").value) : 0;
+        $("#lytot").innerHTML = l && g !== null ? `Virement attendu chaque mois <b>${eurTxt(l + (g || 0))}</b>` : ""; };
+      ["#lym", "#acm"].forEach((id) => $(id).addEventListener("input", calc)); calc(); } });
 }
 async function handle22(k, v, el) {
   switch (k) {
-    case "accessoires": if (!window._budget) window._budget = await api("/api/budget"); return dlgAccessoires();
-    case "accok": { const m = lireEuros($("#acm").value); if (!m || m <= 0) { $("#acst").textContent = "Indique le montant par mois."; return; }
-      if (!$("#acd").value) { $("#acst").textContent = "Indique le mois de début."; return; }
-      try { await api("/api/loyer/accessoires", { accessoires: [{ libelle: $("#acl").value.trim() || "Garage", montant: m, depuis: $("#acd").value, jusqu_a: $("#acf").value || null }] });
-        window._budget = null; fermer(); await recharger(); return toast("Complément enregistré : il est attendu chaque mois."); } catch (e) { $("#acst").textContent = e.message; return; } }
-    case "accsuppr": try { await api("/api/loyer/accessoires", { accessoires: [] }); window._budget = null; fermer(); await recharger(); return toast("Complément retiré du montant attendu. Les versements déjà pointés restent."); } catch (e) { return erreur(e); }
+    case "accessoires": window._budget = await api("/api/budget"); return dlgAccessoires();
+    case "accok": { const l = lireEuros($("#lym").value), dep = $("#lyd").value, av = window._loyerAvant;
+      if (!l || l <= 0) { $("#acst").textContent = "Indique le loyer charges comprises."; return; }
+      if (!dep) { $("#acst").textContent = "Indique depuis quel mois ce loyer s’applique."; return; }
+      const gs = $("#acm").value.trim(), g = gs ? lireEuros(gs) : 0;
+      if (g === null || g < 0) { $("#acst").textContent = "Montant du garage illisible."; return; }
+      if (g && !$("#acd").value) { $("#acst").textContent = "Indique le mois de début du garage."; return; }
+      try {
+        let revoir = false;
+        if (!av || av.montant !== l || av.depuis !== dep) revoir = (await api("/api/loyer/montant", { montant: l, depuis: dep, confirme: true })).repartition_a_revoir;
+        await api("/api/loyer/accessoires", { accessoires: g ? [{ libelle: $("#acl").value.trim() || "Garage", montant: g, depuis: $("#acd").value, jusqu_a: $("#acf").value || null }] : [] });
+        window._budget = null; fermer(); await recharger();
+        return toast(`Enregistré : ${eurTxt(l + g)} attendus chaque mois.${revoir ? " Le loyer a changé : reconfirme la répartition hors charges / charges avant la prochaine quittance." : ""}`);
+      } catch (e) { $("#acst").textContent = e.message; return; } }
     case "accrecu": { const [mm, i] = [v.slice(0, 7), +v.slice(8)]; const d = await api("/api/budget"); const r = d.mois.find((x) => x.mois === mm); const x = r.accessoires[i];
       const auj = new Date().toISOString().slice(0, 10);
       return pop(`${x.libelle} de ${moisLib(mm)}`, `<p>Enregistrer un versement de <b>${eurTxt(x.montant)}</b> pour ${esc(moisLib(mm))} (par exemple payé en espèces) ?</p>
@@ -1432,10 +1468,11 @@ async function handle22(k, v, el) {
     case "verifpaie": return verifPaiements();
     case "nettoyer": { const f = await api("/api/banque/filtre");
       return pop("Ne garder que les lignes de la location", `<p>Les lignes du relevé qui ne contiennent aucun de ces mots sont retirées de Lucarne. Les versements déjà pointés restent.</p>
-        <label class="field">Mots à chercher dans le libellé (séparés par des virgules)<input id="fltm" value="${esc((f.mots || []).join(", "))}" placeholder="Ex. FALZON, CAF"></label>
+        <label class="field">Mots à chercher dans le libellé (séparés par des virgules)<input id="fltm" value="${esc((f.mots || []).join(", "))}" placeholder="Ex. DUPONT, CAF"></label>
+        ${caseMontants(f)}
         <label class="toggle"><input type="checkbox" id="fltd"${f.depenses ? " checked" : ""}> Garder aussi les dépenses du logement (prêt, syndic, assurance, impôts)</label>
         ${statusLine("nst")}${footer(btn("banque", "Retour") + btn("nettoyerok", "Retirer les autres lignes", "valider", "primary"))}`, { focus: "#fltm" }); }
-    case "nettoyerok": { const filtre = { mots: $("#fltm").value.split(",").map((x) => x.trim()).filter((x) => x.length >= 2), depenses: $("#fltd").checked };
+    case "nettoyerok": { const filtre = lireFiltre();
       if (!filtre.mots.length) { $("#nst").textContent = "Indique au moins un nom."; return; }
       try { const x = await api("/api/banque/nettoyer", { filtre, confirme: true }); await rapprochement(); $("#bkst").textContent = `${x.retirees} ligne(s) sans rapport avec la location retirée(s).`; return fond(); } catch (e) { $("#nst").textContent = e.message; return; } }
     case "vpointer": { const lignes = $$(".vpt:checked").map((c) => window._verif.a_pointer[+c.value]);
@@ -1630,7 +1667,7 @@ async function handle(a, el) {
     case "banque": return rapprochement();
     case "csv": return importerCsv();
     case "csvvoir": try { const p = await api("/api/banque/importer", { jeton: window._csv.jeton, colonnes: colonnes(), filtre: filtreReleve(), apercu: true });
-      $("#ap").innerHTML = `${p.total !== p.nb ? `<p class="mini"><b>${p.nb} ligne(s) gardée(s)</b> sur ${p.total} : les autres ne seront pas enregistrées.</p>` : ""}<div class="scroll"><table><thead><tr><th>Date</th><th class="n">Montant</th><th>Libellé</th></tr></thead><tbody>${p.lignes.map((l) => `<tr><td>${dateFr(l.date)}</td><td class="n">${eur(l.montant)}</td><td>${esc(l.libelle)}</td></tr>`).join("")}</tbody></table></div>${p.erreurs.map((e) => `<p class="mini">${esc(e)}</p>`).join("")}`; } catch (e) { $("#csvst").textContent = e.message; } return;
+      $("#ap").innerHTML = `${p.total !== p.nb ? `<p class="mini"><b>${p.nb} ligne(s) gardée(s)</b> sur ${p.total}${p.par_montant ? `, dont ${p.par_montant} reconnue(s) par le montant seulement` : ""} : les autres ne seront pas enregistrées.</p>` : ""}<div class="scroll"><table><thead><tr><th>Date</th><th class="n">Montant</th><th>Libellé</th></tr></thead><tbody>${p.lignes.map((l) => `<tr><td>${dateFr(l.date)}</td><td class="n">${eur(l.montant)}</td><td>${esc(l.libelle)}</td></tr>`).join("")}</tbody></table></div>${p.erreurs.map((e) => `<p class="mini">${esc(e)}</p>`).join("")}`; } catch (e) { $("#csvst").textContent = e.message; } return;
     case "csvok": try { const x = await api("/api/banque/importer", { jeton: window._csv.jeton, colonnes: colonnes(), filtre: filtreReleve() });
       await verifPaiements(`${x.ajoutees} ligne(s) ajoutée(s), ${x.ignorees} déjà connue(s)${x.ecartees ? `, ${x.ecartees} sans rapport avec la location non gardée(s)` : ""}${x.erreurs.length ? `, ${x.erreurs.length} ignorée(s) (solde, totaux…)` : ""}.`); return fond(); } catch (e) { $("#csvst").textContent = e.message; return; }
     case "aff": { const [rid, m] = v.split(":"); const l = window._releve.find((x) => x.id === +rid);

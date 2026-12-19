@@ -83,3 +83,8 @@ a.click{color:var(--ink)}a.click.primary{color:#fff}
 .aides .classic{margin:.5em 0}
 #rglignes .rl{margin:10px 0}
 .row input[type=date].cped{max-width:11em;margin-left:auto}
+.attendu{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;padding:12px 16px;border-radius:16px;background:var(--mint)}
+.attendu span{display:flex;flex-direction:column;gap:2px}
+.attendu b{font-size:1.35rem;color:var(--deep)}
+.attendu small{color:var(--sub)}
+.contrast .attendu{border:1px solid var(--line)}
