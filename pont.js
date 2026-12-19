@@ -267,7 +267,7 @@ function afficherEtat(texte) {
 async function demarrerMoteur(msg) {
   msg("Préparation du moteur (la première fois, environ 15 Mo à télécharger)…");
   py = await window.loadPyodide({ indexURL: new URL("pyodide/", location.href).href });
-  const z = await fetch("moteur.zip?v=91e1e5abdf", { cache: "no-cache" });
+  const z = await fetch("moteur.zip?v=da84ab8025", { cache: "no-cache" });
   if (!z.ok) throw new Error("Fichier moteur.zip introuvable sur le site.");
   py.unpackArchive(await z.arrayBuffer(), "zip", { extractDir: "/lucarne" });
   py.runPython("import sys; sys.path[:0] = ['/lucarne/app', '/lucarne/app/vendor']");
@@ -472,7 +472,7 @@ async function ouvrir() {
     $("#chargement").remove();
     $("#connexion").remove();
     const s = document.createElement("script");
-    s.src = "app.js?v=91e1e5abdf";
+    s.src = "app.js?v=da84ab8025";
     document.body.appendChild(s);
   } catch (e) {
     $("#chargement").hidden = true;

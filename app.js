@@ -381,9 +381,9 @@ function champFait(f) {
   const val = v === null ? "" : f.nature === "montant" ? enSaisie(v) : f.nature === "taux" ? String(v / 100).replace(".", ",") : String(v).replace(".", ",");
   return `<input ${att} ${["montant", "decimal", "taux"].includes(f.nature) ? 'inputmode="decimal"' : ["entier", "annee", "jour"].includes(f.nature) ? 'inputmode="numeric"' : ""} value="${esc(val)}">`;
 }
-function ligneFait(f, docId) {
+function ligneFait(f, docId, aConfirmer) {
   const deja = f.statut === "applique" ? pill("Dans ton dossier", "green") : f.identique ? pill("Déjà dans ton dossier", "green") : "";
-  const coche = f.valeur !== null && f.statut === "propose" && !f.identique;
+  const coche = f.valeur !== null && f.statut === "propose" && !f.identique && (!f.auxiliaire || aConfirmer > 0);
   const src = [f.page ? `page ${f.page}` : "", f.extrait ? `« ${esc(f.extrait)} »` : "", f.origine === "gpt" ? "proposé par GPT" : ""].filter(Boolean).join(" · ");
   return `<div class="fait"><label class="toggle"><input type="checkbox" class="faitc" data-fait="${esc(f.cle)}"${coche ? " checked" : ""}> <b>${esc(f.libelle)}${f.unite ? ` (${esc(f.unite)})` : ""}</b> ${deja}</label>
     ${champFait(f)}
@@ -395,8 +395,8 @@ function blocFaits(x, r) {
   return `<section class="box padded faits spaced" aria-labelledby="faitsT"><div class="bar"><h3 id="faitsT">Ce que cette pièce apprend à Lucarne</h3>
       ${F.a_confirmer ? pill(`${F.a_confirmer} à confirmer`, "yellow") : F.appliques ? pill("Dossier à jour", "green") : ""}</div>
     <p class="mini">${trouves.length ? "Coche ce qui est juste, corrige si besoin, puis mets ton dossier à jour : ces informations servent ensuite au budget, au contrôle des paiements, aux quittances et aux conseils." : F.lisible ? "Lucarne n’a rien trouvé automatiquement dans le texte de cette pièce. Tu peux saisir ce que tu y lis." : "Pièce scannée ou photo : saisis ce que tu y lis, Lucarne s’en servira partout."}</p>
-    ${trouves.map((f) => ligneFait(f, x.id)).join("")}
-    ${reste.length ? `<details class="classic"${trouves.length ? "" : " open"}><summary>${trouves.length ? `Saisir à la main ce que Lucarne n’a pas trouvé (${reste.length})` : "Informations à saisir"}</summary>${reste.map((f) => ligneFait(f, x.id)).join("")}</details>` : ""}
+    ${trouves.map((f) => ligneFait(f, x.id, F.a_confirmer)).join("")}
+    ${reste.length ? `<details class="classic"${trouves.length ? "" : " open"}><summary>${trouves.length ? `Saisir à la main ce que Lucarne n’a pas trouvé (${reste.length})` : "Informations à saisir"}</summary>${reste.map((f) => ligneFait(f, x.id, F.a_confirmer)).join("")}</details>` : ""}
     ${statusLine("faitst")}
     <div class="wrap">${btn("faitsok:" + x.id, "Mettre à jour mon dossier", "valider", "primary")}${r.gpt && F.lisible && reste.length ? btn("faitsgpt:" + x.id, "Compléter avec GPT", "etoile") : ""}${F.a_confirmer ? btn("faitsignorer:" + x.id, "Ne rien reprendre", "fermer", "plain") : ""}</div></section>`;
 }
