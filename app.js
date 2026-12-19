@@ -353,7 +353,9 @@ function verifierVersement() {
 /* ---------- documents ---------- */
 async function vDocuments() {
   const d = await api(`/api/documents?q=${encodeURIComponent(RECH)}&cat=${encodeURIComponent(FILTRE)}`);
-  $("#page").innerHTML = heading("Mes documents") + `<label class="search">${icon("loupe")}<input id="find" type="search" aria-label="Rechercher dans les documents" placeholder="Rechercher un document, un montant, une année" value="${esc(RECH)}" autocomplete="off"></label>
+  const conn = await api("/api/connaissance").catch(() => ({ pieces: [] }));
+  const nConf = conn.pieces.reduce((a, x) => a + x.a_confirmer, 0);
+  $("#page").innerHTML = heading("Mes documents") + (nConf ? `<div class="spaced">${mat(`${nConf} information(s) de tes pièces à confirmer`, esc(conn.pieces.slice(0, 3).map((x) => x.titre).join(", ")) + " : elles complètent ton dossier et tes conseils", "etoile", "yellow", "apprend")}</div>` : "") + `<label class="search">${icon("loupe")}<input id="find" type="search" aria-label="Rechercher dans les documents" placeholder="Rechercher un document, un montant, une année" value="${esc(RECH)}" autocomplete="off"></label>
     <div class="wrap tabs" role="group" aria-label="Filtrer par catégorie">${d.categories.map((c) => btn("filtre:" + c, c, "", FILTRE === c ? "primary" : "out", FILTRE === c ? ' aria-pressed="true"' : ' aria-pressed="false"')).join("")}</div>
     <div class="spaced">${mat("Ma copropriété", "PV d’AG, appels de fonds, comptes : résumés, dates et démarches", "immeuble", "green", "tab:copro")}</div>
     <div class="docarea" id="docs">${cartes(d)}</div><div class="spaced">${note("Tes documents restent sur cet appareil. Une valeur lue sur une pièce ne devient jamais un paiement sans ta confirmation.", "grey", "cadenas")}</div>`;
@@ -370,6 +372,34 @@ function cartes(d) {
     <b>${esc(x.nom)}</b><span class="muted">${esc(x.type_libelle)}${x.periode ? " · " + esc(x.periode) : ""}${x.a_verifier_n ? ` · ${x.a_verifier_n} valeur(s) à vérifier` : ""}${!x.lisible ? " · saisie à la main" : ""}</span>
     ${x.extrait ? `<span class="extrait">… ${esc(x.extrait)} …</span>` : ""}</button>`).join("");
 }
+function champFait(f) {
+  const v = f.valeur, id = `fv_${f.cle.replace(/\W/g, "_")}`, att = `id="${id}" class="faitv" data-fait="${esc(f.cle)}" aria-label="${esc(f.libelle)}"`;
+  if (f.nature === "classe") return `<select ${att}><option value="">—</option>${"ABCDEFG".split("").map((c) => `<option${c === v ? " selected" : ""}>${c}</option>`).join("")}</select>`;
+  if (f.nature === "choix") return `<select ${att}><option value="">—</option>${f.choix.map((c) => `<option value="${esc(c.valeur)}"${c.valeur === v ? " selected" : ""}>${esc(c.libelle)}</option>`).join("")}</select>`;
+  if (f.nature === "date") return `<input ${att} type="date" value="${esc(v || "")}">`;
+  if (f.nature === "mois") return `<input ${att} type="month" value="${esc(v || "")}">`;
+  const val = v === null ? "" : f.nature === "montant" ? enSaisie(v) : f.nature === "taux" ? String(v / 100).replace(".", ",") : String(v).replace(".", ",");
+  return `<input ${att} ${["montant", "decimal", "taux"].includes(f.nature) ? 'inputmode="decimal"' : ["entier", "annee", "jour"].includes(f.nature) ? 'inputmode="numeric"' : ""} value="${esc(val)}">`;
+}
+function ligneFait(f, docId) {
+  const deja = f.statut === "applique" ? pill("Dans ton dossier", "green") : f.identique ? pill("Déjà dans ton dossier", "green") : "";
+  const coche = f.valeur !== null && f.statut === "propose" && !f.identique;
+  const src = [f.page ? `page ${f.page}` : "", f.extrait ? `« ${esc(f.extrait)} »` : "", f.origine === "gpt" ? "proposé par GPT" : ""].filter(Boolean).join(" · ");
+  return `<div class="fait"><label class="toggle"><input type="checkbox" class="faitc" data-fait="${esc(f.cle)}"${coche ? " checked" : ""}> <b>${esc(f.libelle)}${f.unite ? ` (${esc(f.unite)})` : ""}</b> ${deja}</label>
+    ${champFait(f)}
+    <small>${src ? src + "<br>" : ""}${f.actuel_txt !== null && !f.identique ? `Actuellement dans ton dossier : ${esc(f.actuel_txt)}<br>` : ""}Sert à : ${esc(f.sert)}</small>
+    ${f.page ? btn(`docpage:${docId}:${f.page}`, `Voir la page ${f.page}`, "loupe", "link") : ""}</div>`;
+}
+function blocFaits(x, r) {
+  const F = r.faits, trouves = F.faits.filter((f) => f.valeur !== null), reste = F.faits.filter((f) => f.valeur === null);
+  return `<section class="box padded faits spaced" aria-labelledby="faitsT"><div class="bar"><h3 id="faitsT">Ce que cette pièce apprend à Lucarne</h3>
+      ${F.a_confirmer ? pill(`${F.a_confirmer} à confirmer`, "yellow") : F.appliques ? pill("Dossier à jour", "green") : ""}</div>
+    <p class="mini">${trouves.length ? "Coche ce qui est juste, corrige si besoin, puis mets ton dossier à jour : ces informations servent ensuite au budget, au contrôle des paiements, aux quittances et aux conseils." : F.lisible ? "Lucarne n’a rien trouvé automatiquement dans le texte de cette pièce. Tu peux saisir ce que tu y lis." : "Pièce scannée ou photo : saisis ce que tu y lis, Lucarne s’en servira partout."}</p>
+    ${trouves.map((f) => ligneFait(f, x.id)).join("")}
+    ${reste.length ? `<details class="classic"${trouves.length ? "" : " open"}><summary>${trouves.length ? `Saisir à la main ce que Lucarne n’a pas trouvé (${reste.length})` : "Informations à saisir"}</summary>${reste.map((f) => ligneFait(f, x.id)).join("")}</details>` : ""}
+    ${statusLine("faitst")}
+    <div class="wrap">${btn("faitsok:" + x.id, "Mettre à jour mon dossier", "valider", "primary")}${r.gpt && F.lisible && reste.length ? btn("faitsgpt:" + x.id, "Compléter avec GPT", "etoile") : ""}${F.a_confirmer ? btn("faitsignorer:" + x.id, "Ne rien reprendre", "fermer", "plain") : ""}</div></section>`;
+}
 async function ouvrirDocument(id, page) {
   const r = await api("/api/document?id=" + id);
   const x = r.document;
@@ -379,6 +409,7 @@ async function ouvrirDocument(id, page) {
   const etats = { ok: "Texte lu sur l’appareil.", sans_texte: "Pièce scannée sans texte : saisis les valeurs utiles à la main.", ocr_absent: "Photo : la lecture automatique n’est pas installée ici. Saisis les valeurs à la main.",
     illisible: "Lecture impossible : saisis les valeurs utiles à la main ou reprends plus tard.", delai_depasse: "Lecture trop longue, interrompue : saisis les valeurs à la main.", reporte: "Lecture reportée : saisis les valeurs à la main.", protege: "PDF protégé par un mot de passe : saisis les valeurs à la main." };
   pop(x.nom, `<div class="wrap">${pill(x.type_libelle, x.couleur)}${x.periode ? pill(x.periode, "grey") : ""}${pill(x.origine === "import" ? "Dossier importé" : "Ajoutée par toi", "grey")}</div>
+    ${r.faits ? blocFaits(x, r) : ""}
     ${note(esc(etats[x.lecture] || "Valeurs à vérifier sur la pièce."), x.lisible ? "green" : "yellow", x.lisible ? "verifie" : "information")}
     <div class="cote spaced"><div class="page">${vue}</div><div><h3>Valeurs de la pièce</h3><div class="fields">
       ${x.valeurs.length ? x.valeurs.map((v) => `<div class="row">${tag(v.statut === "valide" || v.statut === "documente" || v.statut === "corrige" ? "verifie" : "information", (v.statut === "valide" || v.statut === "documente" ? "green" : "yellow") + " small")}
@@ -785,6 +816,8 @@ async function apercuGpt(ap) {
 function resultatGpt(r) {
   if (r.motif === "copro") return resultatCopro(r);
   if (r.motif === "conseils") return resultatConseils(r);
+  if (r.motif === "fiche") { return (async () => { try { const x = await api("/api/document/faits/gpt", { jeton: r.proposition.jeton }); await ouvrirDocument(r.document_id);
+    const s2 = $("#faitst"); if (s2) s2.textContent = `${x.ajoutes} information(s) proposée(s) par GPT, vérifiée(s) dans la pièce : à confirmer.${r.proposition.alertes.length ? " " + r.proposition.alertes.join(" ") : ""}`; } catch (e) { erreur(e); } })(); }
   if (r.motif === "question") {
     CHAT.push({ gpt: true, texte: r.proposition.reponse + (r.proposition.incertitudes.length ? "\nIncertitudes : " + r.proposition.incertitudes.join(" ; ") : "") });
     fermer(); return aller("assistant");
@@ -819,11 +852,12 @@ async function monDossier() {
   const d = await api("/api/dossier");
   const groupes = {};
   for (const v of d.valeurs) (groupes[v.cle.split(".")[0]] ||= []).push(v);
-  const noms = { bien: "Le logement", achat: "L’achat", pret: "Le prêt", taxe_fonciere: "Taxe foncière", gestion: "Gestion et bail", administratif: "Administratif", simulation: "Hypothèses de simulation", bailleur: "Toi", loyer: "Loyer", occupants: "Occupants" };
+  const noms = { bien: "Le logement", achat: "L’achat", pret: "Le prêt", taxe_fonciere: "Taxe foncière", gestion: "Gestion et bail", administratif: "Administratif", simulation: "Hypothèses de simulation", bailleur: "Toi", loyer: "Loyer", occupants: "Occupants",
+    dpe: "Diagnostic énergétique (DPE)", assurance: "Assurance", profil: "Ton profil", banque: "Relevés bancaires", compta: "Comptabilité" };
   const aff = (v) => v.valeur === null ? "À vérifier" : typeof v.valeur === "number" && /cents$/.test(v.cle) ? eur(v.valeur) : typeof v.valeur === "number" && /_bp$/.test(v.cle) ? (v.valeur / 100).toLocaleString("fr-FR") + " %" : esc(typeof v.valeur === "object" ? JSON.stringify(v.valeur) : String(v.valeur));
   pop("Mon dossier", `<p>Ce qui est vérifié et ce qui reste incertain, avec la source de chaque valeur.</p>${d.conflits.map((c) => note(esc(c.resolution || ""), "yellow")).join("")}
     ${Object.entries(groupes).map(([g, vs]) => `<details class="classic"${g === "gestion" ? " open" : ""}><summary>${esc(noms[g] || g)} (${vs.filter((v) => v.statut === "a_verifier").length} à vérifier)</summary>
-      ${vs.map((v) => `<div class="row"><span>${esc(v.cle.split(".").slice(1).join(" · ").replace(/_/g, " "))}<small>${aff(v)} · ${esc(v.source || "")}${v.page ? " p." + v.page : ""}</small></span><span class="end">${pill(STATUTS[v.statut] || v.statut, v.statut === "a_verifier" ? "grey" : "green")}</span></div>`).join("")}</details>`).join("")}
+      ${vs.map((v) => `<div class="row"><span>${esc(v.cle.split(".").slice(1).join(" · ").replace(/_/g, " "))}<small>${aff(v)} · ${v.doc_nom ? "pièce « " + esc(v.doc_nom) + " »" : esc(v.source || "")}${v.page ? " p." + v.page : ""}</small></span><span class="end">${pill(STATUTS[v.statut] || v.statut, v.statut === "a_verifier" ? "grey" : "green")}</span></div>`).join("")}</details>`).join("")}
     <h3 class="section-gap">Compléter une information</h3><div class="two"><label class="field">Information<select id="dc">
       <option value="administratif.siret_location">Numéro SIRET de la location</option><option value="gestion.bail_signe">Bail signé (oui / non)</option><option value="gestion.jour_exigibilite">Jour de paiement du loyer</option>
       <option value="gestion.depot_garantie_cents">Dépôt de garantie (€)</option><option value="taxe_fonciere.reglement_confirme">Taxe foncière payée le (date)</option>
@@ -1464,6 +1498,19 @@ async function handle22(k, v, el) {
       try { await api("/api/paiement", { confirme: true, paiement: { date_banque: $("#acrd").value, montant: x.montant, payeur: "locataire", libelle: x.libelle + " (reçu à la main)",
           affectations: [{ mois: mm, montant: x.montant, nature: "loyer" }] } });
         window._budget = null; await detailLoyerMois(mm); fond(); return toast(`${x.libelle} de ${moisLib(mm)} enregistré.`); } catch (e) { $("#acrst").textContent = e.message; return; } }
+    case "faitsok": { const valeurs = {};
+      $$(".faitc:checked").forEach((c) => { const ch = $(`.faitv[data-fait="${CSS.escape(c.dataset.fait)}"]`); if (ch && ch.value.trim() !== "") valeurs[c.dataset.fait] = ch.value.trim(); });
+      if (!Object.keys(valeurs).length) { $("#faitst").textContent = "Coche au moins une information (avec sa valeur)."; return; }
+      try { const x = await api("/api/document/faits", { id: +v, valeurs, confirme: true }); window._budget = null;
+        return pop("Ton dossier est à jour", `<p>Ce qui a changé :</p><ul>${x.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+          ${x.conseils.length ? `<h3>Ce que ça change pour toi</h3>${x.conseils.map((c) => mat(c.titre, esc((STATUT_AIDE[c.statut] || STATUT_AIDE.possible)[0]), (STATUT_AIDE[c.statut] || STATUT_AIDE.possible)[2], (STATUT_AIDE[c.statut] || STATUT_AIDE.possible)[1], "tab:profil")).join("")}` : ""}
+          <p class="mini">Ces valeurs portent la mention « documenté » et renvoient à la pièce. Tu peux les corriger dans « Mon dossier ».</p>
+          ${footer(btn("doc:" + v, "Retour à la pièce") + btn("tab:profil", "Ce qui te concerne", "etoile", "primary"))}`); } catch (e) { $("#faitst").textContent = e.message; return; } }
+    case "faitsignorer": await api("/api/document/faits/ignorer", { id: +v }); await ouvrirDocument(+v); return toast("Rien n’a été repris de cette pièce.");
+    case "faitsgpt": try { return apercuGpt(await api("/api/gpt/preparer", { motif: "fiche", document_id: +v })); } catch (e) { $("#faitst").textContent = e.message; return; }
+    case "apprend": { const d = await api("/api/connaissance");
+      return pop("Ce que tes pièces apprennent à Lucarne", d.pieces.length ? `<p>Ces pièces contiennent des informations utiles que ton dossier n’a pas encore. Ouvre-les pour confirmer.</p>
+        ${d.pieces.map((x) => mat(x.nom, esc(x.titre + " · " + x.exemples.join(" · ")), "dossier", "yellow", "doc:" + x.id, pill(`${x.a_confirmer}`, "yellow"))).join("")}` : "<p>Ton dossier est à jour avec tes pièces.</p>"); }
     case "profilok": return enregistrerProfil();
     case "verifpaie": return verifPaiements();
     case "nettoyer": { const f = await api("/api/banque/filtre");
@@ -1539,6 +1586,9 @@ async function handle(a, el) {
       const choix = {};
       $$("[data-cle]").forEach((s) => { choix[s.dataset.cle] = { type: $(".lt", s)?.value, periode: $(".lp", s)?.value, ignorer: $(".li", s)?.checked }; });
       try { const x = await api("/api/lot/valider", { jeton: window._lot.jeton, choix }); fermer(); FILTRE = "Tous"; RECH = ""; await aller("documents");
+        const ap = (x.apprend || []);
+        if (ap.length) return pop("Ce que ces pièces apprennent à Lucarne", `<p>${x.ajoutes.length} pièce(s) classée(s). ${ap.some((a) => a.a_confirmer) ? "Lucarne y a trouvé des informations pour ton dossier : ouvre chaque pièce pour les confirmer." : "Ouvre-les pour saisir les informations utiles à ton dossier."}</p>
+          ${ap.map((a) => mat(a.nom, esc(a.titre) + " · " + (a.a_confirmer ? `${a.a_confirmer} information(s) trouvée(s), à confirmer` : a.lisible ? "rien trouvé automatiquement : à saisir" : "pièce scannée : à saisir"), "dossier", a.a_confirmer ? "yellow" : "grey", "doc:" + a.id)).join("")}`);
         return toast(`${x.ajoutes.length} pièce(s) classée(s)${x.ignores.length ? ", " + x.ignores.length + " non ajoutée(s)" : ""}.`); } catch (e) { $("#lotst2").textContent = e.message; return; }
     }
     case "mois": return choisirMois();

@@ -88,3 +88,11 @@ a.click{color:var(--ink)}a.click.primary{color:#fff}
 .attendu b{font-size:1.35rem;color:var(--deep)}
 .attendu small{color:var(--sub)}
 .contrast .attendu{border:1px solid var(--line)}
+.faits{border:1px solid var(--line)}
+.faits h3{margin:0;flex:1}
+.fait{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,14em);gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.fait .toggle{margin:0}
+.fait small{grid-column:1/-1;color:var(--sub);overflow-wrap:anywhere}
+.fait .link{grid-column:1/-1;justify-self:start;padding:0}
+.fait select,.fait input:not([type=checkbox]){width:100%}
+@media(max-width:560px){.fait{grid-template-columns:1fr}}
