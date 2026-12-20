@@ -9,6 +9,7 @@ const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", 
 const MC = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 const moisLib = (m) => { const [a, mo] = String(m).split("-"); return MOIS[+mo - 1] + " " + a; };
+const mois_prec = (m) => { let [a, mo] = String(m).split("-").map(Number); mo -= 1; if (!mo) { mo = 12; a -= 1; } return `${a}-${String(mo).padStart(2, "0")}`; };
 const dateLongue = (d) => { if (!d) return ""; const [a, m, j] = d.split("-"); return `${+j} ${MOIS[+m - 1]} ${a}`; };
 const dateFr = (d) => d ? d.slice(0, 10).split("-").reverse().join("/") : "";
 const lireEuros = (t) => {
@@ -376,12 +377,27 @@ function cartes(d) {
     <b>${esc(x.nom)}</b><span class="muted">${esc(x.type_libelle)}${x.periode ? " · " + esc(x.periode) : ""}${x.a_verifier_n ? ` · ${x.a_verifier_n} valeur(s) à vérifier` : ""}${!x.lisible ? " · saisie à la main" : ""}</span>
     ${x.extrait ? `<span class="extrait">… ${esc(x.extrait)} …</span>` : ""}</button>`).join("");
 }
+function champMois(attrs, val, optionnel) {
+  const v = /^\d{4}-\d{2}$/.test(val || "") ? val : "";
+  const an = new Date().getFullYear(), ya = v ? +v.slice(0, 4) : null;
+  const annees = []; for (let y = Math.max(an + 3, ya || 0); y >= Math.min(2000, ya || 2000); y--) annees.push(y);
+  const vide = optionnel || !v ? '<option value="">—</option>' : "";
+  return `<span class="mois-choix"><select data-mc="m" aria-label="Mois">${vide}${MOIS.map((n, i) => `<option value="${String(i + 1).padStart(2, "0")}"${v && +v.slice(5) === i + 1 ? " selected" : ""}>${cap(n)}</option>`).join("")}</select>
+    <select data-mc="a" aria-label="Année">${vide}${annees.map((y) => `<option${y === ya ? " selected" : ""}>${y}</option>`).join("")}</select><input type="hidden" ${attrs} value="${esc(v)}"></span>`;
+}
+document.addEventListener("change", (e) => {
+  const sel = e.target.closest && e.target.closest("[data-mc]");
+  if (!sel) return;
+  const box = sel.closest(".mois-choix"), m = $('[data-mc="m"]', box).value, a = $('[data-mc="a"]', box).value, h = $("input[type=hidden]", box);
+  h.value = m && a ? `${a}-${m}` : "";
+  h.dispatchEvent(new Event("input", { bubbles: true }));
+});
 function champFait(f) {
   const v = f.valeur, id = `fv_${f.cle.replace(/\W/g, "_")}`, att = `id="${id}" class="faitv" data-fait="${esc(f.cle)}" aria-label="${esc(f.libelle)}"`;
   if (f.nature === "classe") return `<select ${att}><option value="">—</option>${"ABCDEFG".split("").map((c) => `<option${c === v ? " selected" : ""}>${c}</option>`).join("")}</select>`;
   if (f.nature === "choix") return `<select ${att}><option value="">—</option>${f.choix.map((c) => `<option value="${esc(c.valeur)}"${c.valeur === v ? " selected" : ""}>${esc(c.libelle)}</option>`).join("")}</select>`;
   if (f.nature === "date") return `<input ${att} type="date" value="${esc(v || "")}">`;
-  if (f.nature === "mois") return `<input ${att} type="month" value="${esc(v || "")}">`;
+  if (f.nature === "mois") return champMois(att, v || "", true);
   const val = v === null ? "" : f.nature === "montant" ? enSaisie(v) : f.nature === "taux" ? String(v / 100).replace(".", ",") : String(v).replace(".", ",");
   return `<input ${att} ${["montant", "decimal", "taux"].includes(f.nature) ? 'inputmode="decimal"' : ["entier", "annee", "jour"].includes(f.nature) ? 'inputmode="numeric"' : ""} value="${esc(val)}">`;
 }
@@ -698,7 +714,7 @@ async function saisirVentilation() {
   pop("Répartition du loyer", `<p>À confirmer avec le bail ou un accord écrit. Montant attendu actuel : ${eurTxt(att)} charges comprises.</p>
     <div class="two"><label class="field">Loyer hors charges (€)<input id="vh" inputmode="decimal" value="${esc(enSaisie(d.ventilation?.loyer_hc_cents))}"></label>
     <label class="field">Charges (€)<input id="vc" inputmode="decimal" value="${esc(enSaisie(d.ventilation?.charges_cents))}"></label></div>
-    <label class="field">Applicable depuis le mois<input id="vdep" type="month" value="${esc(d.ventilation?.depuis && d.ventilation.depuis !== "0000-00" ? d.ventilation.depuis : (d.conditions.slice(-1)[0]?.depuis || ""))}"></label>
+    <label class="field">Applicable depuis le mois${champMois('id="vdep"', d.ventilation?.depuis && d.ventilation.depuis !== "0000-00" ? d.ventilation.depuis : (d.conditions.slice(-1)[0]?.depuis || ""))}</label>
     ${statusLine("vt")}${footer(btn("fermer", "Annuler") + btn("ventok", "Confirmer", "valider", "primary"))}`, { init: () => {
     const maj = () => { const a = lireEuros($("#vh").value), b = lireEuros($("#vc").value); $("#vt").textContent = a !== null && b !== null ? `Total ${eurTxt(a + b)}${att !== null && a + b !== att ? " : différent du montant attendu (" + eurTxt(att) + ")" : ""}` : ""; };
     $("#vh").oninput = $("#vc").oninput = maj; maj(); } });
@@ -1482,17 +1498,19 @@ function dlgAccessoires() {
   pop("Montant attendu chaque mois", `<p>Ce que ton locataire doit te virer chaque mois. Lucarne s’en sert pour savoir quels mois sont payés en totalité et lesquels sont incomplets, dans le budget comme dans ton relevé.</p>
     <h3>Loyer</h3>
     <div class="two"><label class="field">Loyer charges comprises (€)<input id="lym" inputmode="decimal" value="${esc(cond ? enSaisie(cond.loyer_cc) : "")}" placeholder="845"></label>
-      <label class="field">Ce montant s’applique depuis<input id="lyd" type="month" value="${esc(cond ? cond.depuis : moisAuj)}"></label></div>
+      <label class="field">Ce montant s’applique depuis${champMois('id="lyd"', cond ? cond.depuis : moisAuj)}</label></div>
     <p class="mini">${cond ? `Actuellement ${eurTxt(cond.loyer_cc)} depuis ${esc(moisLib(cond.depuis))} (${esc(STATUTS[cond.statut] || cond.statut)}). Les mois d’avant gardent leur montant.` : "Aucun loyer connu."}</p>
     <h3 class="section-gap">Garage, parking ou cave en plus</h3>
     <div class="two"><label class="field">Intitulé<input id="acl" value="${esc(x.libelle)}" maxlength="60"></label><label class="field">Montant par mois (€, vide si rien)<input id="acm" inputmode="decimal" value="${esc(x.montant ? enSaisie(x.montant) : "")}" placeholder="25"></label>
-      <label class="field">Depuis (mois)<input id="acd" type="month" value="${esc(x.depuis || moisAuj)}"></label><label class="field">Jusqu’à (facultatif)<input id="acf" type="month" value="${esc(x.jusqu_a || "")}"></label></div>
+      <label class="field">Garage payé depuis${champMois('id="acd"', x.depuis || (cond ? cond.depuis : moisAuj))}</label><label class="field">Jusqu’à (facultatif)${champMois('id="acf"', x.jusqu_a || "", true)}</label></div>
     <div class="total" id="lytot" aria-live="polite"></div>
     ${note("Le garage compte dans tes recettes et figure sur les quittances. Pense à l’écrire dans le bail (un avenant suffit) : c’est ta preuve si un paiement manque.", "grey", "information")}
     ${statusLine("acst")}${footer(btn("fermer", "Annuler") + btn("accok", "Enregistrer", "valider", "primary"))}`, { focus: "#lym", init: () => {
       const calc = () => { const l = lireEuros($("#lym").value), g = $("#acm").value.trim() ? lireEuros($("#acm").value) : 0;
-        $("#lytot").innerHTML = l && g !== null ? `Virement attendu chaque mois <b>${eurTxt(l + (g || 0))}</b>` : ""; };
-      ["#lym", "#acm"].forEach((id) => $(id).addEventListener("input", calc)); calc(); } });
+        const dl = $("#lyd").value, dg = $("#acd").value;
+        $("#lytot").innerHTML = !l || g === null ? "" : `Virement attendu chaque mois <b>${eurTxt(l + (g || 0))}</b>`
+          + (g && dg && dl && dg > dl ? `<small class="mini">De ${esc(moisLib(dl))} à ${esc(moisLib(mois_prec(dg)))} : ${eurTxt(l)} seulement, le garage n’est compté qu’à partir de ${esc(moisLib(dg))}.</small>` : ""); };
+      ["#lym", "#acm", "#lyd", "#acd"].forEach((id) => $(id).addEventListener("input", calc)); calc(); } });
 }
 async function handle22(k, v, el) {
   switch (k) {
